@@ -15,6 +15,7 @@
 - **AI 提交信息**：提交框新增「AI 生成」按钮；设置新增 AI 分类（服务地址、API 密钥、模型列表拉取、提示词）。
 - **工作流**：仓库标题栏新增「工作流」页；支持 GitHub Actions 工作流与运行记录、任务/步骤日志、手动触发（`workflow_dispatch` 参数表单）、重跑、取消、打开网页；GitHub 令牌存入系统凭据库；Gitee/GitCode 只读网页入口。
 - 中英双语与明暗主题。
+- **应用数据迁移**：首次运行时自动把旧版 `mygit-wails3` 的 `workspace.json` 转成 `~/.mygit/config.yaml` + `state.yaml`（roots、分组、选中项目/worktree、提交草稿、diff 换行、终端快捷命令、主题/语言、AI 设置），并迁移系统凭据库中的 GitHub 令牌。新增 `go run ./cmd/importwails` 命令行，替换前自动备份；`MYGIT_IMPORT_WAILS3=1` 可强制重新导入。
 
 ### 变更
 

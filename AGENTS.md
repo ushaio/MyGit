@@ -68,3 +68,16 @@ environment.
   parent container for stable identity, not the element itself.
 - Change log: `CHANGELOG.md` (Keep a Changelog). Register every feature, fix,
   refactor or breaking change under the top «未发布» section.
+
+## Migrating from the Wails build
+
+`internal/wails3import` converts `~/.mygit-wails3/workspace.json` +
+`terminal-commands.json` (and the keyring token) into this app's
+`config.yaml`/`state.yaml`. It runs automatically on a fresh data directory, or
+when `MYGIT_IMPORT_WAILS3=1` is set, and is also a CLI:
+
+```sh
+go run ./cmd/importwails            # defaults: ~/.mygit-wails3 → ~/.mygit
+```
+
+`Import` backs up existing target files before replacing them with `-force`.
