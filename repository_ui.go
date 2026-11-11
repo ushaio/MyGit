@@ -135,8 +135,8 @@ func (s *settings) emptyState(c *ui.Context) {
 			components.Text(c, s.text("还没有打开的项目")).FontSize(t.Rem(1.25)).Bold().TextColor(t.Text)
 			components.Text(c, s.text("在左侧添加文件夹，MyGit 会扫描其中的 Git 仓库与 worktree。")).
 				FontSize(13).Wrap().FillWidth().TextColor(t.TextMuted)
-			if components.Button(c, s.text("添加文件夹"), components.ButtonPrimary).Clicked() {
-				s.addFolder()
+			if components.Button(c, s.text("添加项目"), components.ButtonPrimary).Clicked() {
+				s.openAddProjectDialog()
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
 				components.Text(c, s.text("搜索项目与设置")).FontSize(12).TextColor(t.TextMuted)
@@ -179,6 +179,7 @@ func (s *settings) rootContent(c *ui.Context) {
 		ui.Column(c).Grow(1).MinHeight(0).Children(func() { s.welcome(c) })
 		s.bottomBar(c)
 	})
+	s.addProjectDialogView(c)
 	s.render(c)
 	s.renderCommands(c)
 }

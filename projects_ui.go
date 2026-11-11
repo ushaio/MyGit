@@ -94,6 +94,18 @@ func (s *settings) startProjectScan(onMain func(func())) {
 				}
 				s.scanning = false
 				s.restoreProjectSelection(onMain)
+				if path := s.pendingSelectPath; path != "" {
+					s.pendingSelectPath = ""
+					var target *projectNode
+					walkProjects(s.projectTree, func(n *projectNode) {
+						if target == nil && n.Repository && samePath(n.Path, path) {
+							target = n
+						}
+					})
+					if target != nil {
+						s.selectProject(target, onMain)
+					}
+				}
 				s.saveSidebarState()
 				if s.window != nil {
 					s.window.Invalidate()

@@ -75,6 +75,10 @@ type settings struct {
 	commands commandState
 	overview projectOverview
 	content  contentPage
+	// addProject is the two-option add sheet and its clone flow.
+	addProject addProjectDialog
+	// pendingSelectPath is selected when the next scan finishes, after a clone.
+	pendingSelectPath string
 	// platformTab filters the sidebar by code host; empty shows every group.
 	platformTab string
 	// openMethod is the title bar's chosen "open in" action.
@@ -175,8 +179,8 @@ func (s *settings) show() {
 }
 
 func (s *settings) toolbar(c *ui.Context) {
-	if sidebar.IconButton(c, lucide.Plus(), s.text("添加文件夹")).Label(s.text("添加文件夹")).Clicked() {
-		s.addFolder()
+	if sidebar.IconButton(c, lucide.Plus(), s.text("添加项目")).Label(s.text("添加项目")).Clicked() {
+		s.openAddProjectDialog()
 	}
 	if sidebar.IconButton(c, lucide.Settings(), s.text("设置")+" (⌘,)").Label(s.text("设置")).Clicked() {
 		s.show()

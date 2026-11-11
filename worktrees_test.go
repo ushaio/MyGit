@@ -296,7 +296,7 @@ func TestEmptyNavigationContent(t *testing.T) {
 	// staying blank.
 	empty := ui.NewTester((&settings{}).welcome, 800, 600)
 	empty.Frame()
-	if !empty.HasText("No project open yet") || !empty.HasText("Add Folder") {
+	if !empty.HasText("No project open yet") || !empty.HasText("Add project") {
 		t.Fatalf("empty content missing guidance: %v", empty.Texts())
 	}
 	// A project that is not a repository still renders nothing.

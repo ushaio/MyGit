@@ -64,6 +64,7 @@ func (s *settings) commandItems() []command.Item {
 		{ID: "settings/theme", Title: s.text("主题"), Group: s.text("设置"), Icon: lucide.Palette(), Keywords: []string{"主题", "外观", "theme", "appearance", "light", "dark"}},
 		{ID: "settings/language", Title: s.text("语言"), Group: s.text("设置"), Icon: lucide.Settings(), Keywords: []string{"语言", "language", "English", "中文"}},
 		{ID: "projects/add", Title: s.text("添加文件夹…"), Group: s.text("项目"), Icon: lucide.FolderPlus(), Keywords: []string{"添加", "文件夹", "目录", "add", "folder", "directory", "project"}},
+		{ID: "projects/add-project", Title: s.text("添加项目…"), Group: s.text("项目"), Icon: lucide.GitFork(), Keywords: []string{"添加", "项目", "克隆", "clone", "git", "add", "project"}},
 	}
 	if s.hasRemovedProjects() {
 		items = append(items, command.Item{ID: "projects/restore", Title: s.text("恢复已移除的项目"), Group: s.text("项目"), Icon: lucide.Folder(), Keywords: []string{"恢复", "移除", "项目", "restore", "removed", "project"}})
@@ -105,6 +106,11 @@ func (s *settings) activateCommand(id string) {
 	if id == "projects/add" {
 		s.commands.open = false
 		s.addFolder()
+		return
+	}
+	if id == "projects/add-project" {
+		s.commands.open = false
+		s.openAddProjectDialog()
 		return
 	}
 	if id == "projects/restore" {
