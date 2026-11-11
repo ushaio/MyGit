@@ -338,7 +338,7 @@ func (s *Shell) build(c *ui.Context) {
 					})
 					titleInset = 24
 				}
-				ui.Row(c).Grow(1).MinWidth(0).FillHeight().Clip().Padding(0, 8, 0, titleInset).Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).FillHeight().Clip().Padding(0, 12, 0, titleInset).Children(func() {
 					if s.options.ContentTitle != nil {
 						s.options.ContentTitle(c)
 					}

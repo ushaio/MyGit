@@ -35,16 +35,14 @@ func (s *settings) launcher(kind string) *launchers.Installed {
 	return launchers.Resolve(s.installed, kind, "")
 }
 
-// launcherButtons follow the Git actions with a split "open in" control that
-// opens the selected worktree in the browser, the file manager, a terminal or
-// VS Code, then the built-in/external terminal menu.
+// launcherButtons is the title bar's "open in" split control: it opens the
+// selected worktree in the browser, the file manager, a terminal or VS Code.
 func (s *settings) launcherButtons(c *ui.Context) {
 	dir := s.overview.SelectedPath
 	if dir == "" {
 		return
 	}
 	s.openSplitButton(c, dir)
-	s.terminalButton(c, dir)
 }
 
 // openMethodDef is one choice of the "open in" split button.
@@ -149,32 +147,6 @@ func (s *settings) openProject(c *ui.Context, id, dir string) {
 			s.openWith(l, dir)
 		}
 	}
-}
-
-// terminalButton is the title bar's terminal menu: the chosen external
-// terminal, when one is installed, and the built-in terminal of the
-// repository's main worktree. It stays visible even without an external
-// terminal, so the built-in one is always reachable.
-func (s *settings) terminalButton(c *ui.Context, dir string) {
-	terminalDir := s.terminalDir()
-	if terminalDir == "" {
-		return
-	}
-	ui.Box(c).Key("launcher-" + launchers.Terminal).Children(func() {
-		button := components.IconButton(c, launchers.Glyph(launchers.Terminal)(), s.text("终端菜单"), components.IconButtonToolbar)
-		button.Menu(func(m *ui.Menu) {
-			if dir != "" {
-				if l := s.launcher(launchers.Terminal); l != nil {
-					if m.Item(fmt.Sprintf(s.text("在 %s 中打开"), l.Name)).Chosen() {
-						s.openWith(l, dir)
-					}
-				}
-			}
-			if m.Item(s.text("在内置终端中打开")).Chosen() {
-				s.openTerminal(terminalDir)
-			}
-		})
-	})
 }
 
 // openWith opens dir with the launcher off the main thread, showing a toast
