@@ -123,6 +123,7 @@ type outNode struct {
 type outGroup struct {
 	ID   string `yaml:"id"`
 	Name string `yaml:"name,omitempty"`
+	Open *bool  `yaml:"open,omitempty"`
 }
 
 type outPreset struct {
@@ -263,7 +264,8 @@ func Import(legacyDir, toDir string, force bool) (Report, error) {
 			if g.ID == "" {
 				continue
 			}
-			groups = append(groups, outGroup{ID: g.ID, Name: g.Name})
+			open := true
+			groups = append(groups, outGroup{ID: g.ID, Name: g.Name, Open: &open})
 		}
 		state.Groups[""] = groups
 		report.Groups = len(groups)
