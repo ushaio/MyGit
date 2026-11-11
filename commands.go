@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -11,6 +12,15 @@ import (
 	"mygit/kit/command"
 	"mygit/kit/lucide"
 )
+
+// shortcutLabel is the platform's name for the command shortcut: ⌘F on macOS,
+// Ctrl F elsewhere.
+func (s *settings) shortcutLabel() string {
+	if runtime.GOOS == "darwin" {
+		return "⌘F"
+	}
+	return "Ctrl F"
+}
 
 type commandState struct {
 	open    bool
@@ -40,7 +50,8 @@ func (s *settings) commandTrigger(c *ui.Context) {
 	trigger.Border(1, border).Children(func() {
 		components.Icon(c, lucide.Search).Size(t.Space(4), t.Space(4)).Shrink(0)
 		components.Text(c, s.text("搜索…")).FontSize(12).Grow(1).MinWidth(0).SingleLine()
-		components.Text(c, "⌘F").FontSize(11.5).Shrink(0).SingleLine()
+		components.Text(c, s.shortcutLabel()).FontSize(11).Shrink(0).SingleLine().
+			Padding(t.Space(0.5), t.Space(1)).Radius(3).Background(t.Text.Alpha(.06)).TextColor(t.TextMuted)
 	})
 	if trigger.Clicked() {
 		s.openCommands()

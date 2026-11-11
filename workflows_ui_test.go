@@ -18,7 +18,6 @@ func TestAISettingsRenders(t *testing.T) {
 	}
 }
 
-
 // TestWorkflowsPageRenders drives the Workflows page through a headless frame
 // with a configured account, one workflow, one run and its jobs, so a layout or
 // state bug fails here instead of in the window.

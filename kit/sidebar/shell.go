@@ -152,8 +152,9 @@ func shellVibrancy() mygo.Vibrancy {
 	switch runtime.GOOS {
 	case "darwin":
 		return mygo.VibrancySidebar
-	case "windows":
-		return mygo.VibrancyMica
+	// Windows paints MyGit's solid palette rather than Mica: the wallpaper
+	// tint would otherwise wash the deliberate Ink & Iris colors, especially
+	// the sidebar rail.
 	default:
 		return mygo.VibrancyNone
 	}

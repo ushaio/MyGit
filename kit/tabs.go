@@ -148,9 +148,9 @@ func segmentedTabs(c *ui.Context, tabs ui.TabsParts, selected *int, labels []str
 	// cast shadow: the same raised face a toolbar button uses.
 	track := toolbarTrack(t)
 	thumb, _, _, shadow := toolbarFace(t)
-	// FitRadii clamps any radius above half the height, so this makes the track
-	// a capsule whatever its height and the theme's spacing.
-	pill := t.Space(20)
+	// A small radius keeps the segmented control in step with the crisp
+	// geometry of the rest of the app rather than a macOS capsule.
+	pill := t.Radius
 	tabs.List.Padding(t.Space(0.5)).Gap(t.Space(0.5)).Radius(pill).Background(track).AlignSelf(ui.Start)
 	var active ui.Element
 	tabs.List.Children(func() {
@@ -181,7 +181,7 @@ func segmentedTabs(c *ui.Context, tabs ui.TabsParts, selected *int, labels []str
 		// than over the tabs.
 		tabs.List.Draw(func(p *ui.Painter, r ui.Rect) {
 			thumbRect := slideBehind(c, tabs.List, active, r)
-			radius := thumbRect.H / 2
+			radius := t.Radius
 			p.Shadow(thumbRect, radius, 0, 1, 2, 0, shadow)
 			p.Fill(thumbRect, thumb, radius)
 		})

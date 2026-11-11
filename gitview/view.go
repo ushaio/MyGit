@@ -25,7 +25,7 @@ import (
 // Default widths of the refs pane and the file trees, and their limits; the
 // section keeps at least sectionMinWidth.
 const (
-	refsWidth, refsMinWidth, refsMaxWidth, sectionMinWidth = 220, 160, 400, 320
+	refsWidth, refsMinWidth, refsMaxWidth, sectionMinWidth = 248, 176, 420, 320
 	treeWidth                                              = 260
 )
 

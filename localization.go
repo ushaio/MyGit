@@ -68,6 +68,10 @@ var english = map[string]string{
 	"尚未配置 GitHub 令牌，无法读取工作流。": "Configure a GitHub token to read workflows.",
 	"该仓库没有远程仓库，无法读取工作流":       "This repository has no remote to read workflows from",
 	"操作失败": "Action failed", "操作成功": "Done", "已触发工作流": "Workflow started", "请输入 GitHub 令牌": "Enter a GitHub token",
-	"令牌仅保存在系统凭据库，用于读取与管理工作流。": "The token is kept in the system keychain and reads and manages workflows.",
-	"从侧边栏选择项目以查看工作流":          "Select a project to see its workflows",
+	"令牌仅保存在系统凭据库，用于读取与管理工作流。":                 "The token is kept in the system keychain and reads and manages workflows.",
+	"从侧边栏选择项目以查看工作流":                          "Select a project to see its workflows",
+	"还没有打开的项目":                                "No project open yet",
+	"在左侧添加文件夹，MyGit 会扫描其中的 Git 仓库与 worktree。": "Add a folder on the left; MyGit scans it for Git repositories and worktrees.",
+	"成功": "Succeeded", "失败": "Failed", "超时": "Timed out", "已取消": "Cancelled", "已跳过": "Skipped", "启动失败": "Startup failed",
+	"进行中": "In progress", "排队中": "Queued", "等待中": "Waiting", "已完成": "Completed", "未知": "Unknown",
 }

@@ -526,7 +526,23 @@ func (v *View) commitBox(c *ui.Context, p *filePane) {
 			v.scheduleDraftSave()
 		}
 		amended := v.amend
-		components.Checkbox(c, &v.amend, v.text("amend_last_commit"))
+		// Amend and the AI action share the row above the message, leaving the
+		// commit actions their full width below it.
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+			components.Checkbox(c, &v.amend, v.text("amend_last_commit"))
+			ui.Spacer(c)
+			if v.opts.AICommit != nil {
+				aiLabel := v.text("ai_generate")
+				busy := v.aiBusy[v.path]
+				if busy {
+					aiLabel = v.text("ai_generating")
+				}
+				ai := components.Button(c, aiLabel, components.ButtonGhost).Shrink(0).Disabled(busy || staged == 0)
+				if ai.Clicked() && !busy && staged > 0 {
+					v.generateAI()
+				}
+			}
+		})
 		if v.amend != amended && v.amend && strings.TrimSpace(message) == "" {
 			v.messages[v.path] = v.headMessage()
 			v.scheduleDraftSave()
@@ -547,17 +563,6 @@ func (v *View) commitBox(c *ui.Context, p *filePane) {
 			label = v.text("commit_amend")
 		}
 		ui.Row(c).Gap(t.Space(1)).Children(func() {
-			if v.opts.AICommit != nil {
-				label := v.text("ai_generate")
-				busy := v.aiBusy[v.path]
-				if busy {
-					label = v.text("ai_generating")
-				}
-				ai := components.Button(c, label, components.ButtonGhost).Shrink(0).Disabled(busy || staged == 0)
-				if ai.Clicked() && !busy && staged > 0 {
-					v.generateAI()
-				}
-			}
 			b := components.Button(c, label, components.ButtonPrimary).Grow(1).Disabled(!ready)
 			if b.Clicked() && ready {
 				v.commit(false)

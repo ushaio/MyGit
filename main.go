@@ -32,15 +32,15 @@ func main() {
 		mygo.App.SetWindowStateStore(windowStateStore{settings})
 		shell := sidebar.NewShell(sidebar.ShellOptions{
 			Title:        "MyGit",
-			Theme:        theme.Onevra,
+			Theme:        theme.Default,
 			StateKey:     mainWindowStateKey,
-			Width:        1100,
-			Height:       720,
-			MinWidth:     820,
-			MinHeight:    600,
-			LeftWidth:    200,
-			LeftMinWidth: 160,
-			LeftMaxWidth: 400,
+			Width:        1240,
+			Height:       820,
+			MinWidth:     960,
+			MinHeight:    640,
+			LeftWidth:    244,
+			LeftMinWidth: 184,
+			LeftMaxWidth: 440,
 			Left:         settings.worktreeSidebar,
 			LeftToolbar:  settings.toolbar,
 			Content: func(c *ui.Context) {

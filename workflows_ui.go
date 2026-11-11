@@ -555,11 +555,11 @@ func (s *settings) workflowRunRow(c *ui.Context, run workflows.WorkflowRun) {
 			ui.Box(c).Size(t.Space(2), t.Space(2)).Radius(t.Space(1)).Shrink(0).Background(flowStatusColor(c, run.Status, run.Conclusion))
 			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				components.Text(c, run.Title).SingleLine().Ellipsis("…").FontSize(13).Bold()
-				detail := "#" + itoa(int64(run.Number)) + " · " + run.Event + " · " + run.Branch
+				detail := "#" + itoa(int64(run.Number)) + " / " + run.Event + " / " + run.Branch
 				components.Text(c, detail).SingleLine().Ellipsis("…").FontSize(11).TextColor(t.TextMuted)
 			})
 			ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(1).Children(func() {
-				components.Text(c, flowStatusText(c, run.Status, run.Conclusion)).FontSize(11).TextColor(flowStatusColor(c, run.Status, run.Conclusion))
+				components.Text(c, s.flowStatusText(run.Status, run.Conclusion)).FontSize(11).TextColor(flowStatusColor(c, run.Status, run.Conclusion))
 				components.Text(c, flowWhen(run.CreatedAt)).FontSize(11).TextColor(t.TextMuted)
 			})
 		})
@@ -592,8 +592,8 @@ func (s *settings) workflowDetailPane(c *ui.Context) {
 				mygo.Shell.OpenExternal(run.HTMLURL)
 			}
 		})
-		components.Text(c, "#"+itoa(int64(run.Number))+" · "+run.Event+" · "+run.Branch+" · "+shortSHA(run.HeadSHA)+" · Run "+itoa(run.ID)).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-		components.Text(c, flowStatusText(c, run.Status, run.Conclusion)+" · "+flowWhen(run.CreatedAt)).FontSize(11).TextColor(flowStatusColor(c, run.Status, run.Conclusion))
+		components.Text(c, "#"+itoa(int64(run.Number))+" / "+run.Event+" / "+run.Branch+" / "+shortSHA(run.HeadSHA)+" / Run "+itoa(run.ID)).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		components.Text(c, s.flowStatusText(run.Status, run.Conclusion)+" / "+flowWhen(run.CreatedAt)).FontSize(11).TextColor(flowStatusColor(c, run.Status, run.Conclusion))
 		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border).Margin(t.Space(1), 0, 0, 0)
 		switch {
 		case p.jobsLoading && len(p.jobs.Jobs) == 0:
@@ -632,7 +632,7 @@ func (s *settings) workflowJobRow(c *ui.Context, job workflows.WorkflowJob) {
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(t.Space(1.75), t.Space(1.75)).Radius(t.Space(0.9)).Shrink(0).Background(flowStatusColor(c, job.Status, job.Conclusion))
 			components.Text(c, job.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12)
-			components.Text(c, flowStatusText(c, job.Status, job.Conclusion)).FontSize(11).TextColor(flowStatusColor(c, job.Status, job.Conclusion))
+			components.Text(c, s.flowStatusText(job.Status, job.Conclusion)).FontSize(11).TextColor(flowStatusColor(c, job.Status, job.Conclusion))
 			if d := flowDuration(job.StartedAt, job.CompletedAt); d != "" {
 				components.Text(c, d).FontSize(11).TextColor(t.TextMuted)
 			}
@@ -830,33 +830,33 @@ func flowStatusColor(c *ui.Context, status, conclusion string) ui.Color {
 	return t.TextMuted
 }
 
-func flowStatusText(c *ui.Context, status, conclusion string) string {
+func (s *settings) flowStatusText(status, conclusion string) string {
 	switch conclusion {
 	case "success":
-		return "成功"
+		return s.text("成功")
 	case "failure":
-		return "失败"
+		return s.text("失败")
 	case "timed_out":
-		return "超时"
+		return s.text("超时")
 	case "cancelled":
-		return "已取消"
+		return s.text("已取消")
 	case "skipped":
-		return "已跳过"
+		return s.text("已跳过")
 	case "startup_failure":
-		return "启动失败"
+		return s.text("启动失败")
 	}
 	switch status {
 	case "in_progress":
-		return "进行中"
+		return s.text("进行中")
 	case "queued":
-		return "排队中"
+		return s.text("排队中")
 	case "waiting", "pending":
-		return "等待中"
+		return s.text("等待中")
 	case "completed":
-		return "已完成"
+		return s.text("已完成")
 	}
 	if status == "" {
-		return "未知"
+		return s.text("未知")
 	}
 	return status
 }

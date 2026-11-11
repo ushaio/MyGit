@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"mygit/gitview"
 	"mygit/kit"
+	"mygit/kit/lucide"
 	"mygit/kit/sidebar"
 )
 
@@ -111,12 +112,39 @@ func (s *settings) repositoryChanged() {
 	view.SetPath(s.overview.SelectedPath)
 }
 
-// welcome builds the repository page of the selected project.
+// welcome builds the repository page of the selected project, or a quiet
+// empty state that tells a first-time user what to do.
 func (s *settings) welcome(c *ui.Context) {
-	if s.selectedProject == nil || !s.selectedProject.Repository {
+	if s.selectedProject == nil {
+		s.emptyState(c)
+		return
+	}
+	if !s.selectedProject.Repository {
 		return
 	}
 	s.repositoryPage(c)
+}
+
+// emptyState fills the content area before a project is chosen: the product's
+// purpose in one line, and the action that starts the work.
+func (s *settings) emptyState(c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Padding(t.Space(6)).Children(func() {
+		ui.Column(c).Width(t.Space(96)).AlignItems(ui.Center).Gap(t.Space(3)).Children(func() {
+			components.Icon(c, lucide.FolderGit2()).Size(t.Space(9), t.Space(9)).TextColor(t.TextMuted.Alpha(.45))
+			components.Text(c, s.text("还没有打开的项目")).FontSize(t.Rem(1.25)).Bold().TextColor(t.Text)
+			components.Text(c, s.text("在左侧添加文件夹，MyGit 会扫描其中的 Git 仓库与 worktree。")).
+				FontSize(13).Wrap().FillWidth().TextColor(t.TextMuted)
+			if components.Button(c, s.text("添加文件夹"), components.ButtonPrimary).Clicked() {
+				s.addFolder()
+			}
+			ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+				components.Text(c, s.text("搜索项目与设置")).FontSize(12).TextColor(t.TextMuted)
+				components.Text(c, s.shortcutLabel()).FontSize(11).TextColor(t.TextMuted).
+					Padding(t.Space(0.5), t.Space(1)).Radius(3).Background(t.Text.Alpha(.06))
+			})
+		})
+	})
 }
 
 func (s *settings) repositoryPage(c *ui.Context) {

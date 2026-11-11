@@ -102,7 +102,7 @@ func SidebarItemWithContent(c *ui.Context, label string, selected bool, leading 
 		Padding(t.Space(1.75), t.Space(2)).Gap(t.Space(2)).Radius(t.Radius).
 		Selected(selected).Background(ui.Color{}).TextColor(t.Text)
 	if selected {
-		b.Background(t.Text.Alpha(.1))
+		b.Background(t.Accent.Alpha(.10))
 	}
 	b.Children(func() {
 		if leading != nil {
@@ -119,5 +119,12 @@ func SidebarItemWithContent(c *ui.Context, label string, selected bool, leading 
 			trailing(c, t.Space(4.5))
 		}
 	})
+	// The chosen row carries a thin accent rail, so selection reads at a
+	// glance without tinting the whole row.
+	if selected {
+		b.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + t.Space(1), W: 2, H: r.H - 2*t.Space(1)}, t.Accent, 1)
+		})
+	}
 	return dimmed(b)
 }

@@ -292,15 +292,18 @@ func TestRememberProjectAndWorktreeSelections(t *testing.T) {
 }
 
 func TestEmptyNavigationContent(t *testing.T) {
-	for _, s := range []*settings{
-		{},
-		{selectedProject: &projectNode{Path: "/folder"}},
-	} {
-		view := ui.NewTester(s.welcome, 800, 600)
-		view.Frame()
-		if len(view.Texts()) != 0 {
-			t.Fatalf("empty content contains prompts: %v", view.Texts())
-		}
+	// With no project chosen, the content invites the first action instead of
+	// staying blank.
+	empty := ui.NewTester((&settings{}).welcome, 800, 600)
+	empty.Frame()
+	if !empty.HasText("No project open yet") || !empty.HasText("Add Folder") {
+		t.Fatalf("empty content missing guidance: %v", empty.Texts())
+	}
+	// A project that is not a repository still renders nothing.
+	pending := ui.NewTester((&settings{selectedProject: &projectNode{Path: "/folder"}}).welcome, 800, 600)
+	pending.Frame()
+	if len(pending.Texts()) != 0 {
+		t.Fatalf("non-repository content contains prompts: %v", pending.Texts())
 	}
 	for _, roots := range [][]string{nil, {"/empty"}} {
 		s := &settings{values: preferences{Roots: roots}, systemLanguage: "zh-CN"}

@@ -120,7 +120,7 @@ func (s *settings) worktreeSidebar(c *ui.Context) {
 	// The layout follows Neorio's Git window sidebar. Collapsible indents its
 	// panel by half a space, which the scroll content gives up and the group
 	// headings add back.
-	ui.Column(c).Fill().MinHeight(0).Padding(sidebar.HeaderHeight(c), 0, 0, 0).Children(func() {
+	ui.Column(c).Fill().MinHeight(0).Background(t.Surface).Padding(sidebar.HeaderHeight(c), 0, 0, 0).Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).Padding(0, t.Space(2)).Children(func() { s.commandTrigger(c) })
 		if len(s.roots()) == 0 {
 			return

@@ -133,7 +133,7 @@ func (s *settings) categories() []components.SettingsCategory {
 			}},
 			{ID: "ai_prompt", Title: s.text("提交信息提示词"), Description: s.text("留空使用内置提示词"), Keywords: []string{"ai", "prompt", "commit"}, Stacked: true, Build: func(c *ui.Context) {
 				value := s.values.AICommitPrompt
-				components.TextBox(c, &value, components.TextBoxOptions{Multiline: true}).FillWidth().Lines(3, 10).FontSize(12).Label(s.text("提交信息提示词")).Placeholder(defaultCommitPrompt)
+				components.TextBox(c, &value, components.TextBoxOptions{Multiline: true}).FillWidth().Lines(3, 10).FontSize(12).Label(s.text("提交信息提示词"))
 				if value != s.values.AICommitPrompt {
 					next := s.values
 					next.AICommitPrompt = value

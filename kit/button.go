@@ -62,7 +62,7 @@ func styleButton(c *ui.Context, b ui.Element, variant ButtonVariant) ui.Element 
 		// The capsule matches the chosen segment of a segmented tab list, with a
 		// hairline edge that keeps it readable off a track.
 		bg, hover, pressed, shadow = toolbarFace(t)
-		fg, border, radius = t.Text, t.Border.Alpha(0.8), t.Space(20)
+		fg, border, radius = t.Text, t.Border.Alpha(0.8), t.Radius
 	}
 	if !b.IsDisabled() {
 		switch {
