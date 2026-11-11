@@ -19,7 +19,7 @@ import (
 // The AI helpers talk to an OpenAI-compatible endpoint configured in Settings.
 // They list the endpoint's model catalogue and write a commit message from the
 // worktree's staged changes. This is the MyGit "AI 提交信息" feature, ported
-// from the Wails build onto the native UI.
+// onto the native UI.
 
 const (
 	aiTimeout      = 20 * time.Second

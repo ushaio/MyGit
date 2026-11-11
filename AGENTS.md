@@ -2,8 +2,7 @@
 
 MyGit is a **worktree-centered Git client** built with **MyGo native UI**: Go
 draws every window itself with `github.com/egoist/mygo/ui`. There is no HTML,
-JavaScript, WebView or frontend build. This is the MyGo rewrite of the earlier
-`mygit-wails3` (Wails v3 + React) project.
+JavaScript, WebView or frontend build. This is the MyGo rewrite of the earlier desktop project.
 
 - Language/module: Go 1.27, `module mygit`
 - UI: **only** the official `github.com/egoist/mygo/ui` package. No third-party
@@ -68,16 +67,3 @@ environment.
   parent container for stable identity, not the element itself.
 - Change log: `CHANGELOG.md` (Keep a Changelog). Register every feature, fix,
   refactor or breaking change under the top «未发布» section.
-
-## Migrating from the Wails build
-
-`internal/wails3import` converts `~/.mygit-wails3/workspace.json` +
-`terminal-commands.json` (and the keyring token) into this app's
-`config.yaml`/`state.yaml`. It runs automatically on a fresh data directory, or
-when `MYGIT_IMPORT_WAILS3=1` is set, and is also a CLI:
-
-```sh
-go run ./cmd/importwails            # defaults: ~/.mygit-wails3 → ~/.mygit
-```
-
-`Import` backs up existing target files before replacing them with `-force`.

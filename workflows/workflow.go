@@ -168,7 +168,7 @@ const (
 	defaultGitHubAPIBase = "https://api.github.com"
 )
 
-// WorkflowService is the Wails service backing the workflow panel.
+// WorkflowService backs the workflow panel.
 type WorkflowService struct {
 	client  httpDoer
 	creds   credentialStore

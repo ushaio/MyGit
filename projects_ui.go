@@ -125,6 +125,11 @@ func (s *settings) worktreeSidebar(c *ui.Context) {
 		if len(s.roots()) == 0 {
 			return
 		}
+		platforms := s.usedPlatforms()
+		if len(platforms) > 0 {
+			s.platformTabBar(c, platforms)
+		}
+		active := s.activePlatform(platforms)
 		scroll := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().Grow(1).MinHeight(0)
 		scroll.ContextMenu(func(m *ui.Menu) {
 			if m.Item(s.text("添加文件夹…")).Chosen() {
@@ -137,6 +142,12 @@ func (s *settings) worktreeSidebar(c *ui.Context) {
 					if problem != "" {
 						components.Text(c, problem).FontSize(12).Wrap().FillWidth().TextColor(t.TextMuted).Padding(t.Space(1), t.Space(2)+t.Space(0.5))
 					}
+				}
+				if active != "" {
+					for _, node := range s.platformProjects(active) {
+						s.projectRow(c, node, 0, nil)
+					}
+					return
 				}
 				pinned, grouped, visible := sidebarProjects(s.projectTree, s.groupIDs())
 				s.projectGroup(c, "", s.text("置顶"), &s.state.PinnedOpen, len(pinned), func() {
@@ -220,6 +231,8 @@ func (s *settings) projectGroup(c *ui.Context, id, label string, expanded **bool
 	}
 	group.Children(func() {
 		var options components.CollapsibleOptions
+		// Every group's disclosure arrow sits on the left, before its label.
+		options.ArrowPosition = components.ArrowLeft
 		if count > 0 {
 			// The trigger's vertical padding centers the count on the label.
 			options.Trailing = func() {
@@ -522,4 +535,112 @@ func sortProjects(nodes []*projectNode) {
 		}
 		return left < right
 	})
+}
+
+// --- platform tabs ---------------------------------------------------
+
+// projectSources lists every code host a project is reachable on, falling back
+// to its preferred source for files that predate Sources.
+func projectSources(n *projectNode) []string {
+	if n == nil {
+		return nil
+	}
+	if len(n.Sources) > 0 {
+		return n.Sources
+	}
+	if n.Source != "" {
+		return []string{n.Source}
+	}
+	return nil
+}
+
+// usedPlatforms lists the code hosts the sidebar has projects for, in tab order.
+func (s *settings) usedPlatforms() []string {
+	used := map[string]bool{}
+	walkProjects(s.projectTree, func(n *projectNode) {
+		if !n.Repository || n.Removed {
+			return
+		}
+		for _, source := range projectSources(n) {
+			if sourceIcon(source) != nil {
+				used[source] = true
+			}
+		}
+	})
+	out := make([]string, 0, len(used))
+	for _, source := range knownSources {
+		if used[source] {
+			out = append(out, source)
+		}
+	}
+	return out
+}
+
+// activePlatform is the platform tab to show, or "" for the grouped sidebar.
+// A tab that lost its last project falls back to "" so no empty pane remains.
+func (s *settings) activePlatform(platforms []string) string {
+	for _, platform := range platforms {
+		if platform == s.platformTab {
+			return platform
+		}
+	}
+	return ""
+}
+
+// platformProjects lists every project reachable on a platform, flat.
+func (s *settings) platformProjects(platform string) []*projectNode {
+	var out []*projectNode
+	for _, node := range allProjects(s.projectTree) {
+		for _, source := range projectSources(node) {
+			if source == platform {
+				out = append(out, node)
+				break
+			}
+		}
+	}
+	sortProjects(out)
+	return out
+}
+
+// platformTabBar filters the sidebar by code host; only hosts in use get a tab.
+func (s *settings) platformTabBar(c *ui.Context, platforms []string) {
+	t := c.Theme()
+	active := s.activePlatform(platforms)
+	ui.Row(c).FillWidth().Shrink(0).Gap(t.Space(0.5)).Padding(t.Space(0.5), t.Space(2)).Children(func() {
+		s.platformTabButton(c, "", s.text("全部"), nil, active == "")
+		for _, platform := range platforms {
+			s.platformTabButton(c, platform, platformName(platform), sourceIcon(platform), active == platform)
+		}
+	})
+}
+
+func (s *settings) platformTabButton(c *ui.Context, id, label string, icon func() *ui.SVG, active bool) {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Label(label).Shrink(0).Height(t.Space(6)).Padding(0, t.Space(2)).
+		Radius(t.Radius).Gap(t.Space(1)).AlignItems(ui.Center).TextColor(t.TextMuted)
+	if active {
+		b.Background(t.Accent.Alpha(.12)).TextColor(t.Accent)
+	}
+	b.Children(func() {
+		if icon != nil {
+			components.Icon(c, icon()).Size(14, 14).Shrink(0)
+		}
+		components.Text(c, label).FontSize(12).SingleLine()
+	})
+	if b.Clicked() {
+		s.platformTab = id
+		c.Invalidate()
+	}
+}
+
+func platformName(id string) string {
+	switch id {
+	case "github":
+		return "GitHub"
+	case "gitee":
+		return "Gitee"
+	case "gitcode":
+		return "GitCode"
+	}
+	return id
 }

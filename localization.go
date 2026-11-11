@@ -74,4 +74,6 @@ var english = map[string]string{
 	"在左侧添加文件夹，MyGit 会扫描其中的 Git 仓库与 worktree。": "Add a folder on the left; MyGit scans it for Git repositories and worktrees.",
 	"成功": "Succeeded", "失败": "Failed", "超时": "Timed out", "已取消": "Cancelled", "已跳过": "Skipped", "启动失败": "Startup failed",
 	"进行中": "In progress", "排队中": "Queued", "等待中": "Waiting", "已完成": "Completed", "未知": "Unknown",
+	"浏览器": "Browser", "文件资源管理器": "File Explorer", "选择打开方式": "Choose how to open",
+	"在浏览器中打开": "Open in Browser", "在文件资源管理器中打开": "Open in File Explorer", "在终端中打开": "Open in Terminal", "在 VS Code 中打开": "Open in VS Code", "未安装": "Not installed",
 }

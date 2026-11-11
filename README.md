@@ -2,7 +2,7 @@
 
 以 worktree 为中心的桌面 Git 客户端，使用 Go + [MyGo](https://github.com/egoist/mygo) **原生 UI**（`github.com/egoist/mygo/ui`）构建，不依赖 HTML/JS/WebView，也没有前端构建链。
 
-本项目是 `mygit-wails3`（Wails v3 + React）的 MyGo 重构版本：后端 Git 能力与交互模型保持一致，界面全部用 MyGo 官方 `ui` 组件绘制。底座参考了同源的 [OneGit](https://github.com/oneo-me/onegit)（MIT）。
+本项目是原桌面端的 MyGo 重构版本：后端 Git 能力与交互模型保持一致，界面全部用 MyGo 官方 `ui` 组件绘制。底座参考了同源的 [OneGit](https://github.com/oneo-me/onegit)（MIT）。
 
 ## 特性
 
@@ -39,19 +39,6 @@ go test ./...         # 单元测试（使用真实临时 Git 仓库）
 ## 数据目录
 
 用户数据位于 `~/.mygit`（`config.yaml` 偏好、`state.yaml` 界面状态）。可通过 `MYGIT_DATA_DIR` 覆盖（见 `main.go`）。
-
-### 从旧版（Wails）迁移
-
-首次运行、且 `~/.mygit/config.yaml` 不存在时，会自动读取 `~/.mygit-wails3/workspace.json` 并转换（roots、分组、选中项、worktree、草稿、终端快捷命令、主题/语言、AI 设置，以及系统凭据库里的 GitHub 令牌）。
-
-也可以手动执行，替换现有数据前会自动备份为 `*.bak-<时间戳>`：
-
-```sh
-go run ./cmd/importwails                                   # ~/.mygit-wails3 → ~/.mygit
-go run ./cmd/importwails -from DIR -to DIR -force=false    # 自定义目录 / 不覆盖
-```
-
-强制重新导入：以 `MYGIT_IMPORT_WAILS3=1` 启动应用即可。
 
 ## 许可
 

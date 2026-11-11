@@ -288,6 +288,7 @@ func mergeProjects(old, fresh *projectNode, missing map[string]bool) *projectNod
 	if fresh != nil {
 		old.Repository, old.Bare, old.Missing = fresh.Repository, fresh.Bare, false
 		old.Source = fresh.Source
+		old.Sources = fresh.Sources
 	}
 	children := map[string]*projectNode{}
 	if fresh != nil {

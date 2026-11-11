@@ -84,7 +84,7 @@ func TestRepositoryTitleLaunchers(t *testing.T) {
 	}, 1000, 52)
 	tt.Frame()
 	stash, _ := tt.Find("Stash")
-	for _, label := range []string{"Open in Finder", "Terminal menu", "Open on GitHub"} {
+	for _, label := range []string{"Open in File Explorer", "Choose how to open", "Terminal menu"} {
 		if r, ok := tt.Find(label); !ok || r.X < stash.X || r.X+r.W > 1000 {
 			t.Fatalf("%s missing or before the Git actions: %v", label, tt.Texts())
 		}
@@ -92,7 +92,16 @@ func TestRepositoryTitleLaunchers(t *testing.T) {
 	if _, ok := tt.Find("Open in Visual Studio Code"); ok {
 		t.Fatal("hidden editor shown")
 	}
-	if err := tt.Click("Open on GitHub"); err != nil {
+	// The split button's arrow chooses the browser method, whose main button
+	// then opens the repository page.
+	if err := tt.Click("Choose how to open"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Open in Browser"); err != nil {
+		t.Fatalf("split menu: %v (%v)", err, tt.Menu())
+	}
+	tt.Frame()
+	if err := tt.Click("Open in Browser"); err != nil {
 		t.Fatal(err)
 	}
 	if opened := tt.OpenedURLs(); len(opened) != 1 || opened[0] != "https://github.com/o/demo" {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"mygit/kit"
 	"mygit/kit/lucide"
@@ -34,32 +35,118 @@ func (s *settings) launcher(kind string) *launchers.Installed {
 	return launchers.Resolve(s.installed, kind, "")
 }
 
-// launcherButtons follow the Git actions with raised icon buttons opening the
-// selected worktree in the chosen file manager, terminal and development
-// tool, then the repository's GitHub page. The terminal button is a menu that
-// offers the chosen external terminal and MyGit's built-in one.
+// launcherButtons follow the Git actions with a split "open in" control that
+// opens the selected worktree in the browser, the file manager, a terminal or
+// VS Code, then the built-in/external terminal menu.
 func (s *settings) launcherButtons(c *ui.Context) {
 	dir := s.overview.SelectedPath
-	for _, kind := range launchers.Kinds {
-		if kind == launchers.Terminal {
-			s.terminalButton(c, dir)
-			continue
-		}
-		if dir == "" {
-			continue
-		}
-		if l := s.launcher(kind); l != nil {
-			ui.Box(c).Key("launcher-" + kind).Children(func() {
-				label := fmt.Sprintf(s.text("在 %s 中打开"), l.Name)
-				if components.IconButton(c, launchers.Glyph(kind)(), label, components.IconButtonToolbar).Clicked() {
-					s.openWith(l, dir)
-				}
-			})
+	if dir == "" {
+		return
+	}
+	s.openSplitButton(c, dir)
+	s.terminalButton(c, dir)
+}
+
+// openMethodDef is one choice of the "open in" split button.
+type openMethodDef struct {
+	id, full, short string
+	icon            func() *ui.SVG
+	available       bool
+}
+
+// installedLauncher finds an installed launcher by id and kind.
+func (s *settings) installedLauncher(id, kind string) *launchers.Installed {
+	for i := range s.installed {
+		if s.installed[i].ID == id && s.installed[i].Kind == kind {
+			return &s.installed[i]
 		}
 	}
-	if page := s.gitView().GitHubPage(); page != "" {
-		if components.IconButton(c, lucide.Globe(), s.text("在 GitHub 上打开"), components.IconButtonToolbar).Clicked() {
+	return nil
+}
+
+func (s *settings) openMethodDefs(dir string) []openMethodDef {
+	page := ""
+	if view := s.gitView(); view != nil {
+		page = view.GitHubPage()
+	}
+	term := s.launcher(launchers.Terminal)
+	code := s.installedLauncher("vscode", launchers.Editor)
+	return []openMethodDef{
+		{id: "browser", full: s.text("在浏览器中打开"), short: s.text("浏览器"), icon: lucide.Globe, available: page != ""},
+		{id: "folder", full: s.text("在文件资源管理器中打开"), short: s.text("文件资源管理器"), icon: launchers.Glyph(launchers.Files), available: dir != ""},
+		{id: "terminal", full: s.text("在终端中打开"), short: s.text("终端"), icon: launchers.Glyph(launchers.Terminal), available: term != nil},
+		{id: "code", full: s.text("在 VS Code 中打开"), short: "VS Code", icon: launchers.Glyph(launchers.Editor), available: code != nil},
+	}
+}
+
+// openSplitButton is the title bar's "open in" control: the chosen method runs
+// on click, and a chevron beside it chooses another.
+func (s *settings) openSplitButton(c *ui.Context, dir string) {
+	t := c.Theme()
+	methods := s.openMethodDefs(dir)
+	chosen := s.openMethod
+	selected := -1
+	for i, method := range methods {
+		if method.id == chosen {
+			selected = i
+		}
+	}
+	if selected < 0 || !methods[selected].available {
+		selected = 1 // the file manager, available with any directory
+		for i, method := range methods {
+			if method.id == chosen && method.available {
+				selected = i
+			}
+		}
+	}
+	method := methods[selected]
+	ui.Row(c).Key("open-split").Shrink(0).AlignItems(ui.Center).Gap(0).Children(func() {
+		button := components.Button(c, "", components.ButtonToolbar).Shrink(0).Label(method.full).Disabled(!method.available)
+		button.Padding(t.Space(1.5), t.Space(2)).Children(func() {
+			components.Icon(c, method.icon()).Size(15, 15).Shrink(0)
+		})
+		if button.Clicked() && method.available {
+			s.openProject(c, method.id, dir)
+		}
+		chevron := components.IconButton(c, lucide.ChevronDown(), s.text("选择打开方式"), components.IconButtonToolbar)
+		chevron.Menu(func(menu *ui.Menu) {
+			for _, choice := range methods {
+				label := choice.full
+				if !choice.available {
+					label += "（" + s.text("未安装") + "）"
+				}
+				if menu.Item(label).Checked(choice.id == method.id).Chosen() && choice.available {
+					s.openMethod = choice.id
+					c.Invalidate()
+				}
+			}
+		})
+	})
+}
+
+// openProject performs one "open in" method, showing a toast on failure.
+func (s *settings) openProject(c *ui.Context, id, dir string) {
+	switch id {
+	case "browser":
+		if page := s.gitView().GitHubPage(); page != "" {
 			c.OpenURL(page)
+		}
+	case "folder":
+		go func() {
+			if err := mygo.Shell.OpenPath(dir); err != nil {
+				s.repositoryDispatch()(func() {
+					s.toast = &ui.Toast{Title: s.text("无法打开目录"), Description: err.Error(), Type: components.ToastError}
+					s.invalidate()
+				})
+			}
+		}()
+	case "terminal":
+		if l := s.launcher(launchers.Terminal); l != nil {
+			s.openWith(l, dir)
+		}
+	case "code":
+		if l := s.installedLauncher("vscode", launchers.Editor); l != nil {
+			s.openWith(l, dir)
 		}
 	}
 }

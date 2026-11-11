@@ -72,9 +72,13 @@ func savePreferences(path string, p preferences) error {
 }
 
 type settings struct {
-	commands       commandState
-	overview       projectOverview
-	content        contentPage
+	commands commandState
+	overview projectOverview
+	content  contentPage
+	// platformTab filters the sidebar by code host; empty shows every group.
+	platformTab string
+	// openMethod is the title bar's chosen "open in" action.
+	openMethod     string
 	terminalTabs   map[string][]*terminalTab
 	terminalActive map[string]int
 	terminalDialog terminalDialog
