@@ -38,6 +38,10 @@ type workflowsPanel struct {
 	jobs        workflows.WorkflowJobs
 	jobsErr     string
 
+	graphs       map[int64]workflows.WorkflowGraph
+	graphLoading map[int64]bool
+	graphErr     map[int64]string
+
 	jobID      int64
 	logs       map[int64]workflows.WorkflowJobLogs
 	logErr     map[int64]string
@@ -84,11 +88,14 @@ func (s *settings) openWorkflows() {
 		return
 	}
 	s.flows = workflowsPanel{
-		repoPath:   path,
-		loading:    true,
-		logs:       map[int64]workflows.WorkflowJobLogs{},
-		logErr:     map[int64]string{},
-		logLoading: map[int64]bool{},
+		repoPath:     path,
+		loading:      true,
+		logs:         map[int64]workflows.WorkflowJobLogs{},
+		logErr:       map[int64]string{},
+		logLoading:   map[int64]bool{},
+		graphs:       map[int64]workflows.WorkflowGraph{},
+		graphLoading: map[int64]bool{},
+		graphErr:     map[int64]string{},
 	}
 	go func() {
 		git := s.aiGit()
@@ -235,13 +242,58 @@ func flowRunActive(run workflows.WorkflowRun) bool {
 	return false
 }
 
+// selectRun expands a run to show its jobs graph, or collapses it when it is
+// already open. Selecting a job opens the detail pane; the run list itself
+// stays full width until then.
 func (s *settings) selectRun(run workflows.WorkflowRun) {
+	if s.flows.runID == run.ID {
+		s.flows.runID = 0
+		s.flows.run = workflows.WorkflowRun{}
+		s.flows.jobs = workflows.WorkflowJobs{}
+		s.flows.jobsErr = ""
+		s.flows.jobID = 0
+		s.invalidate()
+		return
+	}
 	s.flows.runID = run.ID
 	s.flows.run = run
 	s.flows.jobs = workflows.WorkflowJobs{}
 	s.flows.jobsErr = ""
 	s.flows.jobID = 0
 	s.loadJobs()
+	s.loadGraph(run.ID)
+}
+
+// loadGraph reads the run's YAML job dependencies for the canvas.
+func (s *settings) loadGraph(runID int64) {
+	if s.flows.targetErr != "" || runID == 0 {
+		return
+	}
+	if s.flows.graphLoading == nil {
+		s.flows.graphLoading = map[int64]bool{}
+	}
+	if s.flows.graphErr == nil {
+		s.flows.graphErr = map[int64]string{}
+	}
+	if s.flows.graphs == nil {
+		s.flows.graphs = map[int64]workflows.WorkflowGraph{}
+	}
+	s.flows.graphLoading[runID] = true
+	delete(s.flows.graphErr, runID)
+	s.invalidate()
+	target := s.flows.target
+	go func() {
+		graph, err := s.flowService().Graph(target, runID)
+		mygo.RunOnMain(func() {
+			s.flows.graphLoading[runID] = false
+			if err != nil {
+				s.flows.graphErr[runID] = err.Error()
+			} else {
+				s.flows.graphs[runID] = graph
+			}
+			s.invalidate()
+		})
+	}()
 }
 
 func (s *settings) loadJobs() {
@@ -464,10 +516,10 @@ func (s *settings) workflowsPage(c *ui.Context) {
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		s.workflowSidebar(c)
 		ui.Box(c).Width(1).Shrink(0).FillHeight().Background(t.Border)
-		s.workflowRunsPane(c)
-		if s.flows.runID != 0 {
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() { s.workflowRunsPane(c) })
+		if s.flows.jobID != 0 {
 			ui.Box(c).Width(1).Shrink(0).FillHeight().Background(t.Border)
-			s.workflowDetailPane(c)
+			s.workflowJobDetailPane(c)
 		}
 	})
 	s.workflowTokenDialog(c)
@@ -595,7 +647,7 @@ func (s *settings) workflowRow(c *ui.Context, id int64, name, path, state string
 func (s *settings) workflowRunsPane(c *ui.Context) {
 	t := c.Theme()
 	p := &s.flows
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Padding(t.Space(2), 0, t.Space(2), 0).Children(func() {
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Padding(t.Space(2)).Children(func() {
 		title := s.text("全部运行")
 		subtitle := s.text("所有运行记录")
 		var selectedWorkflow *workflows.Workflow
@@ -666,43 +718,91 @@ func (s *settings) workflowRunsPane(c *ui.Context) {
 
 func (s *settings) workflowRunRow(c *ui.Context, run workflows.WorkflowRun) {
 	t := c.Theme()
-	selected := s.flows.runID == run.ID
-	row := ui.ButtonBase(c).FillWidth().Shrink(0).Padding(t.Space(1.5), t.Space(1.5)).Radius(t.Radius).Label(run.Title)
-	if selected {
-		row.Background(t.Accent.Alpha(.08))
-		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, t.Accent, 1)
-		})
-	} else if row.Hovered() {
-		row.Background(t.SurfaceHover)
-	}
-	meta := s.flowWorkflowName(run.WorkflowID)
-	if run.Branch != "" {
-		meta += " / " + run.Branch
-	}
-	meta += " / #" + itoa(int64(run.Number)) + " / " + run.Event
-	row.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
-			s.flowStatusBadge(c, run.Status, run.Conclusion)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				components.Text(c, run.Title).SingleLine().Ellipsis("…").FontSize(13).Bold()
-				components.Text(c, meta).SingleLine().Ellipsis("…").FontSize(11).TextColor(t.TextMuted)
+	expanded := s.flows.runID == run.ID
+	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+		row := ui.ButtonBase(c).FillWidth().Shrink(0).Padding(t.Space(1.5), t.Space(1.5)).Radius(t.Radius).Label(run.Title)
+		if expanded {
+			row.Background(t.Accent.Alpha(.08))
+			row.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, t.Accent, 1)
 			})
-			ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(1).Children(func() {
-				components.Text(c, flowWhen(run.CreatedAt)).FontSize(10).TextColor(t.TextMuted)
-				if d := flowDuration(run.CreatedAt, run.UpdatedAt); d != "" {
-					components.Text(c, d).FontSize(10).TextColor(t.TextMuted)
+		} else if row.Hovered() {
+			row.Background(t.SurfaceHover)
+		}
+		meta := s.flowWorkflowName(run.WorkflowID)
+		if run.Branch != "" {
+			meta += " / " + run.Branch
+		}
+		meta += " / #" + itoa(int64(run.Number)) + " / " + run.Event
+		row.Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
+				components.Icon(c, lucide.GitBranch()).Size(14, 14).Shrink(0).TextColor(t.TextMuted)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+						components.Text(c, run.Title).SingleLine().Ellipsis("…").FontSize(13).Bold().Grow(1).MinWidth(0)
+						s.flowStatusBadge(c, run.Status, run.Conclusion)
+					})
+					components.Text(c, meta).SingleLine().Ellipsis("…").FontSize(11).TextColor(t.TextMuted)
+				})
+				ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(1).Children(func() {
+					components.Text(c, flowWhen(run.CreatedAt)).FontSize(10).TextColor(t.TextMuted)
+					if d := flowDuration(run.CreatedAt, run.UpdatedAt); d != "" {
+						components.Text(c, d).FontSize(10).TextColor(t.TextMuted)
+					}
+				})
+				more := components.IconButton(c, lucide.Ellipsis(), s.text("运行操作"), components.IconButtonCompact)
+				more.Menu(func(m *ui.Menu) { s.workflowRunMenu(m, run) })
+			})
+		})
+		row.ContextMenu(func(m *ui.Menu) { s.workflowRunMenu(m, run) })
+		if row.Clicked() {
+			s.selectRun(run)
+			c.Invalidate()
+		}
+		if expanded {
+			s.workflowRunExpanded(c, run)
+		}
+	})
+}
+
+// workflowRunExpanded is a run's inline disclosure: the jobs dependency canvas
+// and its job rows, exactly where Wails shows the graph.
+func (s *settings) workflowRunExpanded(c *ui.Context, run workflows.WorkflowRun) {
+	t := c.Theme()
+	p := &s.flows
+	ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(1)).Padding(t.Space(0.5), t.Space(1), t.Space(1.5), t.Space(1)).
+		Children(func() {
+			if p.graphLoading[run.ID] {
+				ui.Row(c).FillWidth().Height(t.Space(56)).Center().Children(func() {
+					components.Spinner(c, components.SpinnerRing)
+				})
+			} else {
+				s.workflowGraphCanvas(c, p.graphs[run.ID], p.jobs.Jobs, p.jobID)
+			}
+			if msg := p.graphErr[run.ID]; msg != "" {
+				components.Text(c, s.text("依赖不可用，仅显示任务。")+" "+msg).FontSize(10).Wrap().TextColor(t.TextMuted)
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Padding(0, t.Space(1)).Children(func() {
+				components.Text(c, s.text("任务")).FontSize(11).TextColor(t.TextMuted).Grow(1)
+				components.Text(c, itoa(int64(len(p.jobs.Jobs)))).FontSize(10).TextColor(t.TextMuted)
+			})
+			if p.jobsLoading && len(p.jobs.Jobs) == 0 {
+				components.Text(c, s.text("正在读取任务…")).FontSize(11).TextColor(t.TextMuted)
+				return
+			}
+			if p.jobsErr != "" {
+				components.Text(c, p.jobsErr).Wrap().FillWidth().FontSize(11).TextColor(t.Danger)
+				return
+			}
+			ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(0.5)).Children(func() {
+				for _, job := range p.jobs.Jobs {
+					s.workflowJobRow(c, job)
+				}
+				if len(p.jobs.Jobs) == 0 {
+					components.Text(c, s.text("没有任务。")).FontSize(11).TextColor(t.TextMuted)
 				}
 			})
-			more := components.IconButton(c, lucide.Ellipsis(), s.text("运行操作"), components.IconButtonCompact)
-			more.Menu(func(m *ui.Menu) { s.workflowRunMenu(m, run) })
 		})
-	})
-	row.ContextMenu(func(m *ui.Menu) { s.workflowRunMenu(m, run) })
-	if row.Clicked() {
-		s.selectRun(run)
-		c.Invalidate()
-	}
 }
 
 // workflowRunMenu offers a run's actions from its row.
@@ -739,95 +839,53 @@ func (s *settings) flowWorkflowName(id int64) string {
 	return ""
 }
 
-func (s *settings) workflowDetailPane(c *ui.Context) {
+func (s *settings) workflowJobDetailPane(c *ui.Context) {
 	t := c.Theme()
 	p := &s.flows
-	run := p.run
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Padding(t.Space(2), 0, t.Space(2), 0).Children(func() {
-		ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(0.5)).Padding(0, 0, t.Space(1.5), 0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-				s.flowStatusBadge(c, run.Status, run.Conclusion)
-				components.Text(c, run.Title).Bold().FontSize(14).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-				if p.busy == "" {
-					if sidebar.IconButton(c, lucide.RotateCcw(), s.text("重跑")).Label(s.text("重跑")).Clicked() {
-						s.runWorkflowAction("rerun", run.ID)
-					}
-					if run.Status != "completed" {
-						if sidebar.IconButton(c, lucide.X(), s.text("取消")).Label(s.text("取消")).Clicked() {
-							s.runWorkflowAction("cancel", run.ID)
-						}
-					}
-				}
-				if sidebar.IconButton(c, lucide.Globe(), s.text("打开网页")).Label(s.text("打开网页")).Clicked() {
-					mygo.Shell.OpenExternal(run.HTMLURL)
-				}
-			})
-			meta := "#" + itoa(int64(run.Number)) + " / " + run.Branch + " / " + shortSHA(run.HeadSHA)
-			if name := s.flowWorkflowName(run.WorkflowID); name != "" {
-				meta = name + " / " + meta
-			}
-			components.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-			timing := flowWhen(run.CreatedAt)
-			if d := flowDuration(run.CreatedAt, run.UpdatedAt); d != "" {
-				timing += " / " + d
-			}
-			components.Text(c, timing).FontSize(10).TextColor(t.TextMuted)
-		})
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border)
-		switch {
-		case p.jobsLoading && len(p.jobs.Jobs) == 0:
-			ui.Column(c).Grow(1).FillWidth().Center().Children(func() { components.Spinner(c, components.SpinnerRing) })
-			return
-		case p.jobsErr != "":
-			components.Text(c, p.jobsErr).Wrap().FillWidth().FontSize(12).TextColor(t.Danger)
-			return
+	var job *workflows.WorkflowJob
+	for index := range p.jobs.Jobs {
+		if p.jobs.Jobs[index].ID == p.jobID {
+			job = &p.jobs.Jobs[index]
 		}
-		ui.Row(c).Grow(1).FillWidth().MinHeight(0).Padding(t.Space(1.5), 0, 0, 0).Children(func() {
-			// Jobs rail.
-			ui.Column(c).Width(t.Space(44)).Shrink(0).FillHeight().Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Padding(0, t.Space(1), t.Space(1), t.Space(1)).Children(func() {
-					components.Text(c, s.text("任务")).FontSize(11).TextColor(t.TextMuted).Grow(1)
-					components.Text(c, itoa(int64(len(p.jobs.Jobs)))).FontSize(10).TextColor(t.TextMuted)
-				})
-				scroll := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().Grow(1).MinHeight(0)
-				scroll.Children(func() {
-					ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(0.5)).Children(func() {
-						for _, job := range p.jobs.Jobs {
-							s.workflowJobRow(c, job)
-						}
-						if len(p.jobs.Jobs) == 0 {
-							components.Text(c, s.text("没有任务。")).FontSize(12).TextColor(t.TextMuted).Padding(t.Space(1), t.Space(2))
-						}
-					})
-				})
-			})
-			ui.Box(c).Width(1).Shrink(0).FillHeight().Background(t.Border)
-			// Logs.
-			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, t.Space(2)).Children(func() {
-				var job *workflows.WorkflowJob
-				for index := range p.jobs.Jobs {
-					if p.jobs.Jobs[index].ID == p.jobID {
-						job = &p.jobs.Jobs[index]
-					}
-				}
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Padding(t.Space(0.5), t.Space(1), t.Space(1), t.Space(1)).Children(func() {
-					components.Text(c, s.text("日志")).FontSize(11).TextColor(t.TextMuted)
-					if job != nil {
-						components.Text(c, job.Name).FontSize(12).Bold().Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-						s.flowStatusBadge(c, job.Status, job.Conclusion)
-						if d := flowDuration(job.StartedAt, job.CompletedAt); d != "" {
-							components.Text(c, d).FontSize(10).TextColor(t.TextMuted)
-						}
-					} else {
-						ui.Box(c).Grow(1)
-					}
-				})
-				s.workflowLogView(c)
-			})
+	}
+	if job == nil {
+		return
+	}
+	ui.Column(c).Width(t.Space(96)).Shrink(0).FillHeight().Padding(t.Space(2)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+			s.flowStatusBadge(c, job.Status, job.Conclusion)
+			components.Text(c, job.Name).Bold().FontSize(13).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			if sidebar.IconButton(c, lucide.X(), s.text("关闭")).Label(s.text("关闭")).Clicked() {
+				p.jobID = 0
+				c.Invalidate()
+			}
 		})
+		meta := s.flowWorkflowName(p.run.WorkflowID) + " / #" + itoa(int64(p.run.Number)) + " / " + p.run.Branch
+		components.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		timing := s.flowStatusText(job.Status, job.Conclusion)
+		if d := flowDuration(job.StartedAt, job.CompletedAt); d != "" {
+			timing += " / " + d
+		}
+		components.Text(c, timing).FontSize(10).TextColor(t.TextMuted)
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border).Margin(t.Space(1), 0, 0, 0)
+		if len(job.Steps) > 0 {
+			ui.Row(c).FillWidth().Wrap().Gap(t.Space(1)).Padding(t.Space(1), 0, 0, 0).Children(func() {
+				for _, step := range job.Steps {
+					ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(0.75)).
+						Padding(t.Space(0.25), t.Space(1)).Radius(t.Space(2.5)).Background(t.SurfaceHover).Children(func() {
+						ui.Box(c).Size(t.Space(1), t.Space(1)).Radius(t.Space(0.5)).Shrink(0).
+							Background(flowStatusColor(c, step.Status, step.Conclusion))
+						components.Text(c, step.Name).FontSize(10).TextColor(t.TextMuted)
+					})
+				}
+			})
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Padding(t.Space(1), 0, t.Space(0.5), 0).Children(func() {
+			components.Text(c, s.text("日志")).FontSize(11).TextColor(t.TextMuted).Grow(1)
+		})
+		s.workflowLogView(c)
 	})
 }
-
 func (s *settings) workflowJobRow(c *ui.Context, job workflows.WorkflowJob) {
 	t := c.Theme()
 	selected := s.flows.jobID == job.ID
