@@ -1,0 +1,15 @@
+# Build output
+bin/
+dist/
+.mygo/
+
+# Test scratch
+.testhome/
+.testrun.log
+*.log
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

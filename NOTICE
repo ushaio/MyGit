@@ -1,0 +1,26 @@
+MyGit
+Copyright (c) 2026 ushaio
+
+This project is a MyGo-native rewrite of MyGit (mygit-wails3). It is derived
+in part from OneGit, and its UI kit is derived from Onevra components; both are
+used and adapted under the MIT License.
+
+Third-party notices
+-------------------
+
+OneGit — https://github.com/oneo-me/onegit
+Copyright (c) 2026 ONEO
+Licensed under the MIT License. Used as the structural base for the native UI,
+project discovery, Git view and terminal pages.
+
+Onevra — https://github.com/oneo-me/onevra
+Copyright (c) 2026 ONEO
+Licensed under the MIT License. Its common components (adapted as the internal
+`mygit/kit` package) are rebuilt on the official MyGo `ui` package.
+
+MyGo — https://github.com/egoist/mygo
+Copyright (c) MyGo contributors
+Licensed under the MIT License. The desktop framework and the only UI dependency.
+
+Lucide icons — https://lucide.dev
+Licensed under the ISC License. Icon path data, adapted as `mygit/kit/lucide`.
