@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -624,40 +625,103 @@ func (s *settings) terminalTabStrip(c *ui.Context, key string) {
 
 // terminalList is the right side of the terminal page: a repository's saved
 // launch shortcuts, with a button making another one.
+// terminalList is the right rail of the terminal page: the repository's saved
+// launch shortcuts, each a single clickable row, with a quiet count and a
+// compact action in the header.
 func (s *settings) terminalList(c *ui.Context, key string) {
 	t := c.Theme()
-	ui.Column(c).Width(t.Space(60)).FillHeight().Shrink(0).Gap(t.Space(1)).Padding(t.Space(1.5)).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			components.Text(c, s.text("终端列表")).Bold()
-			ui.Box(c).Grow(1)
-			if components.Button(c, s.text("新建终端"), components.ButtonGhost).Clicked() {
+	presets := s.terminalPresets(key)
+	running := s.terminalTabsOf(key)
+	isRunning := func(preset terminalPreset) bool {
+		for _, tab := range running {
+			if sameTerminalPreset(tab.preset, preset) {
+				return true
+			}
+		}
+		return false
+	}
+	ui.Column(c).Width(t.Space(62)).FillHeight().Shrink(0).Gap(t.Space(1.5)).
+		Padding(t.Space(2), t.Space(1.5), t.Space(1.5), t.Space(1.5)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+			components.Text(c, s.text("快捷终端")).FontSize(13).Bold().Grow(1).MinWidth(0).SingleLine()
+			if len(presets) > 0 {
+				components.Text(c, strconv.Itoa(len(presets))).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+			}
+			if components.IconButton(c, lucide.Plus(), s.text("新建终端"), components.IconButtonCompact).Clicked() {
 				s.openTerminalDialog(key, -1)
 			}
 		})
-		presets := s.terminalPresets(key)
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border)
 		if len(presets) == 0 {
-			components.Text(c, s.text("还没有终端")).Wrap().TextColor(t.TextMuted)
+			s.terminalListEmpty(c, key)
+			return
 		}
-		ui.Column(c).FillWidth().Grow(1).Gap(t.Space(0.5)).Children(func() {
-			for index, preset := range presets {
-				index, preset := index, preset
-				row := components.Button(c, s.terminalName(*preset), components.ButtonGhost).FillWidth()
-				if row.Clicked() {
-					s.openTerminalPreset(key, *preset)
+		scroll := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().Grow(1).MinHeight(0)
+		scroll.Children(func() {
+			ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(0.5)).Children(func() {
+				for index, preset := range presets {
+					s.terminalPresetRow(c, key, index, *preset, isRunning(*preset))
 				}
-				row.ContextMenu(func(m *ui.Menu) {
-					if m.Item(s.text("编辑")).Chosen() {
-						s.openTerminalDialog(key, index)
-					}
-					if m.Item(s.text("删除")).Chosen() {
-						s.deleteTerminalPreset(key, index)
-					}
-				})
-				if preset.Command != "" {
-					components.Text(c, preset.Command).SingleLine().FontSize(t.Rem(0.85)).TextColor(t.TextMuted)
-				}
-			}
+			})
 		})
+	})
+}
+
+// terminalPresetRow is one saved shortcut: terminal glyph, name and command,
+// highlighted while a terminal it started is open.
+func (s *settings) terminalPresetRow(c *ui.Context, key string, index int, preset terminalPreset, running bool) {
+	t := c.Theme()
+	row := ui.ButtonBase(c).Key("terminal-preset:"+strconv.Itoa(index)+":"+preset.Name).Label(s.terminalName(preset)).
+		FillWidth().Shrink(0).Padding(t.Space(1.5), t.Space(2)).Radius(t.Radius).
+		Gap(t.Space(2)).AlignItems(ui.Center)
+	switch {
+	case running:
+		row.Background(t.Accent.Alpha(.12))
+	case row.Hovered():
+		row.Background(t.SurfaceHover)
+	}
+	nameColor, iconColor := t.Text, t.TextMuted
+	if running {
+		nameColor, iconColor = t.Accent, t.Accent
+	}
+	row.Children(func() {
+		components.Icon(c, lucide.SquareTerminal()).Size(16, 16).Shrink(0).TextColor(iconColor)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			components.Text(c, s.terminalName(preset)).FontSize(13).SingleLine().Ellipsis("…").TextColor(nameColor)
+			detail := preset.Command
+			if strings.TrimSpace(detail) == "" {
+				detail = filepath.Base(preset.Dir)
+			}
+			components.Text(c, detail).FontSize(11).SingleLine().Ellipsis("…").TextColor(t.TextMuted)
+		})
+		if running {
+			ui.Box(c).Size(t.Space(1.5), t.Space(1.5)).Radius(t.Space(0.75)).Shrink(0).Background(t.Accent)
+		}
+	})
+	if row.Clicked() {
+		s.openTerminalPreset(key, preset)
+	}
+	row.ContextMenu(func(m *ui.Menu) {
+		if m.Item(s.text("编辑")).Chosen() {
+			s.openTerminalDialog(key, index)
+		}
+		if m.Item(s.text("删除")).Chosen() {
+			s.deleteTerminalPreset(key, index)
+		}
+	})
+}
+
+// terminalListEmpty invites the first shortcut instead of stating emptiness.
+func (s *settings) terminalListEmpty(c *ui.Context, key string) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(t.Space(1.5)).
+		Padding(t.Space(4), t.Space(2)).Children(func() {
+		components.Icon(c, lucide.SquareTerminal()).Size(t.Space(7), t.Space(7)).TextColor(t.TextMuted.Alpha(.45))
+		components.Text(c, s.text("还没有快捷终端")).FontSize(12).Bold().TextColor(t.Text)
+		components.Text(c, s.text("保存常用命令，点一下就能启动。")).FontSize(11).Wrap().TextColor(t.TextMuted)
+		if components.Button(c, s.text("新建终端"), components.ButtonPrimary).Clicked() {
+			s.openTerminalDialog(key, -1)
+		}
 	})
 }
 

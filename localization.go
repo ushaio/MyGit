@@ -76,4 +76,5 @@ var english = map[string]string{
 	"进行中": "In progress", "排队中": "Queued", "等待中": "Waiting", "已完成": "Completed", "未知": "Unknown",
 	"浏览器": "Browser", "文件资源管理器": "File Explorer", "选择打开方式": "Choose how to open",
 	"在浏览器中打开": "Open in Browser", "在文件资源管理器中打开": "Open in File Explorer", "在终端中打开": "Open in Terminal", "在 VS Code 中打开": "Open in VS Code", "未安装": "Not installed",
+	"快捷终端": "Terminal shortcuts", "还没有快捷终端": "No shortcuts yet", "保存常用命令，点一下就能启动。": "Save a common command; start it in one click.",
 }
