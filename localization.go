@@ -77,4 +77,7 @@ var english = map[string]string{
 	"浏览器": "Browser", "文件资源管理器": "File Explorer", "选择打开方式": "Choose how to open",
 	"在浏览器中打开": "Open in Browser", "在文件资源管理器中打开": "Open in File Explorer", "在终端中打开": "Open in Terminal", "在 VS Code 中打开": "Open in VS Code", "未安装": "Not installed",
 	"快捷终端": "Terminal shortcuts", "还没有快捷终端": "No shortcuts yet", "保存常用命令，点一下就能启动。": "Save a common command; start it in one click.",
+	"本项目": "This project", "暂无": "None", "未选择项目": "No project selected",
+	"已打开的终端": "Open terminals", "没有打开的终端": "No open terminals", "项更改": "changes", "正在扫描…": "Scanning…", "正在读取…": "Loading…",
+	"搜索终端…": "Search terminals…", "没有匹配的终端": "No matching terminals",
 }

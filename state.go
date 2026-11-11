@@ -30,6 +30,8 @@ type sidebarState struct {
 	// TerminalPresets are the launch shortcuts of each repository's terminals,
 	// keyed by terminalKey of the repository path.
 	TerminalPresets map[string][]*terminalPreset `yaml:"terminalPresets,omitempty"`
+	// TerminalCommon are the general launch shortcuts shown in every repository.
+	TerminalCommon []*terminalPreset `yaml:"terminalCommon,omitempty"`
 }
 
 const mainWindowStateKey = "main"

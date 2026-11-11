@@ -172,6 +172,17 @@ func (s *settings) repositoryPage(c *ui.Context) {
 	})
 }
 
+// rootContent is the whole content side: the page above and the status bar
+// below, with the settings and command overlays drawn over both.
+func (s *settings) rootContent(c *ui.Context) {
+	ui.Column(c).Fill().Children(func() {
+		ui.Column(c).Grow(1).MinHeight(0).Children(func() { s.welcome(c) })
+		s.bottomBar(c)
+	})
+	s.render(c)
+	s.renderCommands(c)
+}
+
 func (s *settings) repositoryMessage(c *ui.Context, message string) {
 	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Padding(16).Children(func() {
 		components.Text(c, message).Wrap().TextColor(c.Theme().TextMuted)

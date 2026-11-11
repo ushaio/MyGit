@@ -78,10 +78,15 @@ type settings struct {
 	// platformTab filters the sidebar by code host; empty shows every group.
 	platformTab string
 	// openMethod is the title bar's chosen "open in" action.
-	openMethod     string
-	terminalTabs   map[string][]*terminalTab
-	terminalActive map[string]int
-	terminalDialog terminalDialog
+	openMethod string
+	// terminalSwitcherOpen and terminalSwitcherQuery drive the status bar's
+	// floating list of open terminals.
+	terminalSwitcherOpen  bool
+	terminalSwitcherQuery string
+	terminalSwitcherFocus bool
+	terminalTabs          map[string][]*terminalTab
+	terminalActive        map[string]int
+	terminalDialog        terminalDialog
 	// terminalDrag and terminalTabBounds keep a dragged tab's offset and the
 	// tabs' last laid-out rectangles while the pointer reorders them.
 	terminalDrag      map[int]*ui.Point

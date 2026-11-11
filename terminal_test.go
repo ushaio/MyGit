@@ -305,3 +305,19 @@ func TestTerminalDialogDirectoryField(t *testing.T) {
 		t.Fatal("the working-directory field is not shown")
 	}
 }
+
+// General shortcuts are saved and deleted from the shared list, not a project's.
+func TestCommonTerminalPresetSavesAndDeletes(t *testing.T) {
+	s := &settings{statePath: filepath.Join(t.TempDir(), "state.yaml"), systemLanguage: "en"}
+	s.openCommonTerminalDialog(-1)
+	s.terminalDialog.name = "serve"
+	s.terminalDialog.command = "npm run serve"
+	preset, created := s.submitTerminalDialog()
+	if !created || preset == nil || len(s.state.TerminalCommon) != 1 {
+		t.Fatalf("common preset not saved: %+v", s.state.TerminalCommon)
+	}
+	s.deleteCommonTerminalPreset(0)
+	if len(s.state.TerminalCommon) != 0 {
+		t.Fatalf("common preset not deleted: %+v", s.state.TerminalCommon)
+	}
+}

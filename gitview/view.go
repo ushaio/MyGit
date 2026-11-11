@@ -371,6 +371,14 @@ func (v *View) shortcut() ui.Modifiers {
 // Path is the worktree the view shows.
 func (v *View) Path() string { return v.path }
 
+// ChangeCount reports how many files the shown worktree's changes hold.
+func (v *View) ChangeCount() int {
+	if v.current == nil || !v.current.loaded {
+		return 0
+	}
+	return len(v.current.changes.Files)
+}
+
 // SetPath shows the worktree at path, discarding another worktree's changes,
 // history and pending reads; an empty path shows nothing. Its changes
 // replace the section once read when there are some.

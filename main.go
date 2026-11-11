@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"mygit/kit/sidebar"
 	"mygit/kit/theme"
 )
@@ -43,11 +42,7 @@ func main() {
 			LeftMaxWidth: 440,
 			Left:         settings.worktreeSidebar,
 			LeftToolbar:  settings.toolbar,
-			Content: func(c *ui.Context) {
-				settings.welcome(c)
-				settings.render(c)
-				settings.renderCommands(c)
-			},
+			Content:      settings.rootContent,
 			ContentTitle: settings.repositoryTitle,
 		})
 		settings.window = shell.Window()

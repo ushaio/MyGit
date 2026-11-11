@@ -41,8 +41,10 @@ type terminalTab struct {
 }
 
 // terminalDialog edits a launch shortcut, or makes one when its index is -1.
+// common chooses the general list instead of the repository's.
 type terminalDialog struct {
 	open    bool
+	common  bool
 	key     string
 	index   int
 	name    string
@@ -439,6 +441,20 @@ func (s *settings) openTerminalDialog(key string, index int) {
 	s.invalidate()
 }
 
+// openCommonTerminalDialog edits a general shortcut, shown in every repository.
+func (s *settings) openCommonTerminalDialog(index int) {
+	d := terminalDialog{open: true, common: true, index: index}
+	if index >= 0 && index < len(s.state.TerminalCommon) {
+		preset := s.state.TerminalCommon[index]
+		d.name, d.command, d.dir = preset.Name, preset.Command, preset.Dir
+	}
+	if d.dir == "" {
+		d.dir = s.terminalDir()
+	}
+	s.terminalDialog = d
+	s.invalidate()
+}
+
 // submitTerminalDialog saves the shortcut the dialog filled in. It reports
 // whether the shortcut is new, so the caller can show it run.
 func (s *settings) submitTerminalDialog() (*terminalPreset, bool) {
@@ -453,6 +469,9 @@ func (s *settings) submitTerminalDialog() (*terminalPreset, bool) {
 		Dir:     strings.TrimSpace(d.dir),
 	}
 	list := s.state.TerminalPresets[d.key]
+	if d.common {
+		list = s.state.TerminalCommon
+	}
 	created := d.index < 0 || d.index >= len(list)
 	if created {
 		list = append(list, preset)
@@ -460,10 +479,14 @@ func (s *settings) submitTerminalDialog() (*terminalPreset, bool) {
 	} else {
 		*list[d.index] = *preset
 	}
-	if s.state.TerminalPresets == nil {
-		s.state.TerminalPresets = make(map[string][]*terminalPreset)
+	if d.common {
+		s.state.TerminalCommon = list
+	} else {
+		if s.state.TerminalPresets == nil {
+			s.state.TerminalPresets = make(map[string][]*terminalPreset)
+		}
+		s.state.TerminalPresets[d.key] = list
 	}
-	s.state.TerminalPresets[d.key] = list
 	d.open = false
 	s.saveSidebarState()
 	s.invalidate()
@@ -482,6 +505,17 @@ func (s *settings) deleteTerminalPreset(key string, index int) {
 	} else {
 		s.state.TerminalPresets[key] = list
 	}
+	s.saveSidebarState()
+	s.invalidate()
+}
+
+// deleteCommonTerminalPreset removes a general shortcut.
+func (s *settings) deleteCommonTerminalPreset(index int) {
+	list := s.state.TerminalCommon
+	if index < 0 || index >= len(list) {
+		return
+	}
+	s.state.TerminalCommon = append(list[:index], list[index+1:]...)
 	s.saveSidebarState()
 	s.invalidate()
 }
@@ -625,53 +659,70 @@ func (s *settings) terminalTabStrip(c *ui.Context, key string) {
 
 // terminalList is the right side of the terminal page: a repository's saved
 // launch shortcuts, with a button making another one.
-// terminalList is the right rail of the terminal page: the repository's saved
-// launch shortcuts, each a single clickable row, with a quiet count and a
-// compact action in the header.
+// terminalList is the right rail of the terminal page: general shortcuts shown
+// everywhere, then this repository's own, each a single clickable row.
 func (s *settings) terminalList(c *ui.Context, key string) {
 	t := c.Theme()
-	presets := s.terminalPresets(key)
-	running := s.terminalTabsOf(key)
-	isRunning := func(preset terminalPreset) bool {
-		for _, tab := range running {
-			if sameTerminalPreset(tab.preset, preset) {
-				return true
-			}
-		}
-		return false
-	}
+	common := s.state.TerminalCommon
+	project := s.terminalPresets(key)
+	total := len(common) + len(project)
 	ui.Column(c).Width(t.Space(62)).FillHeight().Shrink(0).Gap(t.Space(1.5)).
 		Padding(t.Space(2), t.Space(1.5), t.Space(1.5), t.Space(1.5)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
 			components.Text(c, s.text("快捷终端")).FontSize(13).Bold().Grow(1).MinWidth(0).SingleLine()
-			if len(presets) > 0 {
-				components.Text(c, strconv.Itoa(len(presets))).FontSize(11).TextColor(t.TextMuted).Shrink(0)
-			}
-			if components.IconButton(c, lucide.Plus(), s.text("新建终端"), components.IconButtonCompact).Clicked() {
-				s.openTerminalDialog(key, -1)
+			if total > 0 {
+				components.Text(c, strconv.Itoa(total)).FontSize(11).TextColor(t.TextMuted).Shrink(0)
 			}
 		})
 		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border)
-		if len(presets) == 0 {
+		if total == 0 {
 			s.terminalListEmpty(c, key)
 			return
 		}
 		scroll := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().Grow(1).MinHeight(0)
 		scroll.Children(func() {
-			ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(0.5)).Children(func() {
-				for index, preset := range presets {
-					s.terminalPresetRow(c, key, index, *preset, isRunning(*preset))
-				}
+			ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(1.5)).Children(func() {
+				s.terminalSection(c, key, s.text("通用"), common, true)
+				s.terminalSection(c, key, s.text("本项目"), project, false)
 			})
 		})
 	})
 }
 
+// terminalSection is one headed group of shortcuts with its own add action.
+func (s *settings) terminalSection(c *ui.Context, key, title string, presets []*terminalPreset, common bool) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).
+		Padding(t.Space(1), t.Space(1), 0, t.Space(1)).Children(func() {
+		components.Text(c, title).FontSize(11).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+		components.Text(c, strconv.Itoa(len(presets))).FontSize(10).TextColor(t.TextMuted)
+		if components.IconButton(c, lucide.Plus(), s.text("新建终端"), components.IconButtonCompact).Clicked() {
+			if common {
+				s.openCommonTerminalDialog(-1)
+			} else {
+				s.openTerminalDialog(key, -1)
+			}
+		}
+	})
+	if len(presets) == 0 {
+		components.Text(c, s.text("暂无")).FontSize(11).TextColor(t.TextMuted.Alpha(.8)).
+			Padding(t.Space(0.5), t.Space(2), t.Space(1.5), t.Space(2))
+		return
+	}
+	for index, preset := range presets {
+		s.terminalPresetRow(c, key, index, *preset, common, s.presetRunning(*preset))
+	}
+}
+
 // terminalPresetRow is one saved shortcut: terminal glyph, name and command,
 // highlighted while a terminal it started is open.
-func (s *settings) terminalPresetRow(c *ui.Context, key string, index int, preset terminalPreset, running bool) {
+func (s *settings) terminalPresetRow(c *ui.Context, key string, index int, preset terminalPreset, common, running bool) {
 	t := c.Theme()
-	row := ui.ButtonBase(c).Key("terminal-preset:"+strconv.Itoa(index)+":"+preset.Name).Label(s.terminalName(preset)).
+	scope := "project"
+	if common {
+		scope = "common"
+	}
+	row := ui.ButtonBase(c).Key("terminal-preset:"+scope+":"+strconv.Itoa(index)+":"+preset.Name).Label(s.terminalName(preset)).
 		FillWidth().Shrink(0).Padding(t.Space(1.5), t.Space(2)).Radius(t.Radius).
 		Gap(t.Space(2)).AlignItems(ui.Center)
 	switch {
@@ -703,12 +754,32 @@ func (s *settings) terminalPresetRow(c *ui.Context, key string, index int, prese
 	}
 	row.ContextMenu(func(m *ui.Menu) {
 		if m.Item(s.text("编辑")).Chosen() {
-			s.openTerminalDialog(key, index)
+			if common {
+				s.openCommonTerminalDialog(index)
+			} else {
+				s.openTerminalDialog(key, index)
+			}
 		}
 		if m.Item(s.text("删除")).Chosen() {
-			s.deleteTerminalPreset(key, index)
+			if common {
+				s.deleteCommonTerminalPreset(index)
+			} else {
+				s.deleteTerminalPreset(key, index)
+			}
 		}
 	})
+}
+
+// presetRunning reports whether any open terminal was started from preset.
+func (s *settings) presetRunning(preset terminalPreset) bool {
+	for _, tabs := range s.terminalTabs {
+		for _, tab := range tabs {
+			if sameTerminalPreset(tab.preset, preset) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // terminalListEmpty invites the first shortcut instead of stating emptiness.
