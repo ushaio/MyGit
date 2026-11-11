@@ -4,8 +4,20 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"mygit/kit"
 	"mygit/workflows"
 )
+
+// TestAISettingsRenders opens the Settings dialog on the AI category, so the
+// AI fields (endpoint, key, model, prompt) build without a real window.
+func TestAISettingsRenders(t *testing.T) {
+	s := &settings{systemLanguage: "zh-CN", open: true}
+	s.view = components.SettingsState{Category: "ai"}
+	if page := ui.NewTester(s.render, 1000, 760); page == nil {
+		t.Fatal("no page")
+	}
+}
+
 
 // TestWorkflowsPageRenders drives the Workflows page through a headless frame
 // with a configured account, one workflow, one run and its jobs, so a layout or

@@ -1,0 +1,32 @@
+version: '3'
+
+vars:
+  GO: go
+
+tasks:
+  dev:
+    desc: 开发运行（MyGo 热重建）
+    cmds:
+      - go tool mygo dev
+  build:
+    desc: 打包本机应用到 dist/
+    cmds:
+      - go tool mygo build
+  test:
+    desc: 运行全部单元测试
+    cmds:
+      - go test ./...
+  fmt:
+    desc: 格式化
+    cmds:
+      - go fmt ./...
+  vet:
+    desc: 静态检查
+    cmds:
+      - go vet ./...
+  check:
+    desc: 格式化、静态检查与测试
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: test
