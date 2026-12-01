@@ -1,7 +1,7 @@
 {
   "name": "MyGit",
   "identifier": "io.github.ushaio.mygit",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "copyright": "© 2026 ushaio",
   "icon": "assets/icon.png",
   "out": "dist",
