@@ -40,4 +40,6 @@ Files: mygo.json, .github/workflows/release.yml, README.md, CHANGELOG.md, .gitig
 - [x] Generate project-specific signing keys outside Git, configure source/public key and full archive builds.
 - [x] Add a tag-triggered draft release workflow and document release/key setup.
 - [x] Run go test ./..., go vet ./..., go tool mygo build with the signing key; verify archive and manifest.
-- [ ] Review the final change; commit the current project, retain remote history and push the resulting tree to master; verify the remote commit.
+- [x] Review the final change; commit the current project, retain remote history and push the resulting tree to master; verify the remote commit.
+
+Validation: go test ./... and go vet ./... passed. Signed Windows build passed. An isolated real updater probe rejected a tampered archive without changing its executable, then installed the valid 0.5.0 archive and terminal DLL. Native UI layout tests covered 28 combinations. Independent review's restart overlay finding was reproduced and fixed. Remote master received the local tree with its prior history retained; no release was published. macOS/Linux installation and a real application relaunch were not exercised.
