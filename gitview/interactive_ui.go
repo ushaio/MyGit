@@ -94,7 +94,7 @@ func (v *View) interactiveRebaseDialogView(c *ui.Context) {
 	if !d.open {
 		return
 	}
-	title := v.textf("interactive_rebase_title", map[string]any{"Current": v.checkedOutName(), "Name": v.commitLabel(d.base)})
+	title := v.textf("interactive_rebase_title", map[string]any{"Current": v.checkedOutLabel(), "Name": v.commitLabel(d.base)})
 	components.Dialog(c, &d.open, components.DialogOptions{Label: title, Inset: v.dialogInset(c)}, func(panel ui.Element) {
 		t := c.Theme()
 		w, h := c.Size()

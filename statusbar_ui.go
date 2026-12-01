@@ -12,13 +12,18 @@ import (
 )
 
 // bottomBar is the window's status strip: the shown path, what the app is
-// reading, a switcher for every open terminal, and the change count.
+// reading, the list of every open terminal, and the change count. Every item
+// keeps its place, with its own width and an empty face until it has
+// something to say, so the row never reflows.
 func (s *settings) bottomBar(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
 		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border)
 		ui.Row(c).FillWidth().Height(t.Space(7)).Shrink(0).Background(t.Surface).
-			AlignItems(ui.Center).Gap(t.Space(2)).Padding(0, t.Space(2)).Children(func() {
+			AlignItems(ui.Center).Gap(t.Space(2.5)).
+			// Padding is top, right, bottom, left: the right edge gets the
+			// larger gap, so the last item never sits against the window.
+			Padding(0, t.Space(3.5), 0, t.Space(2)).Children(func() {
 			path := s.overview.SelectedPath
 			if path == "" && s.selectedProject != nil {
 				path = s.selectedProject.Path
@@ -29,26 +34,53 @@ func (s *settings) bottomBar(c *ui.Context) {
 			}
 			components.Text(c, label).FontSize(11).TextColor(t.TextMuted).
 				Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Selectable()
-			if status := s.footerStatus(); status != "" {
-				components.Text(c, status).FontSize(11).TextColor(t.TextMuted).Shrink(0)
-			}
-			if total := s.openTerminalCount(); total > 0 {
-				s.footerTerminalSwitcher(c, total)
-			}
-			if s.selectedProject != nil {
-				if n := s.gitView().ChangeCount(); n > 0 {
-					components.Icon(c, lucide.FileDiff()).Size(13, 13).Shrink(0).TextColor(t.TextMuted)
-					components.Text(c, strconv.Itoa(n)+" "+s.text("项更改")).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+			// The reading sits left of the two right-hand items, each in its own
+			// slot: no item overlays another, and a reading appearing never
+			// pushes them around.
+			ui.Row(c).Key("footer-status").Shrink(0).Width(t.Space(26)).
+				Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				if status := s.footerStatus(); status != "" {
+					components.Text(c, status).FontSize(11).TextColor(t.TextMuted).
+						SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 				}
-			}
+			})
+			s.footerTerminalSwitcher(c, s.openTerminalCount())
+			s.footerChangeCount(c)
 		})
 	})
+}
+
+// footerChangeCount shows the selected worktree's change count. The slot keeps
+// its width, drawn plainly until a worktree has changes, so it never jumps.
+func (s *settings) footerChangeCount(c *ui.Context) {
+	t := c.Theme()
+	// The slot is wide enough for a count of several digits, so a growing count
+	// never resizes it or moves its neighbours.
+	ui.Row(c).Key("footer-changes").Shrink(0).Width(t.Space(17)).
+		Justify(ui.End).AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
+		n := s.changeCount()
+		components.Icon(c, lucide.FileDiff()).Size(13, 13).Shrink(0).TextColor(t.TextMuted)
+		components.Text(c, strconv.Itoa(n)+" "+s.text("项更改")).FontSize(11).
+			TextColor(t.TextMuted).Shrink(0).SingleLine()
+	})
+}
+
+// changeCount is the selected worktree's number of changes. Tests replace
+// changeCountFn to stand in for a worktree.
+func (s *settings) changeCount() int {
+	if s.changeCountFn != nil {
+		return s.changeCountFn()
+	}
+	if s.selectedProject == nil {
+		return 0
+	}
+	return s.gitView().ChangeCount()
 }
 
 // footerStatus names the work in progress, if any.
 func (s *settings) footerStatus() string {
 	switch {
-	case s.scanning:
+	case s.scanning || s.choosingDirectory || s.projectImport != nil && s.projectImport.scanning:
 		return s.text("正在扫描…")
 	case s.overview.Loading:
 		return s.text("正在读取…")
@@ -68,22 +100,37 @@ func (s *settings) openTerminalCount() int {
 }
 
 // footerTerminalSwitcher opens a floating list of every open terminal, grouped
-// by project, with search and per-terminal close, like the Wails panel.
+// by project, with search and per-terminal close, as the Wails app showed it.
+// The button holds a fixed width so the status bar never shifts while the
+// terminals open and close.
 func (s *settings) footerTerminalSwitcher(c *ui.Context, total int) {
 	t := c.Theme()
+	// The button always shows its glyph and count slot, and holds the same
+	// width with no terminal open, wide enough for a two-digit count, so the
+	// row does not reflow as terminals come and go.
 	button := components.Button(c, "", components.ButtonGhost).Shrink(0).
+		Width(t.Space(10)).Justify(ui.Center).
 		Label(s.text("已打开的终端")).Padding(t.Space(0.5), t.Space(1))
-	button.Children(func() {
+	button.Tooltip(s.text("已打开的终端"))
+	button.Gap(t.Space(1)).Children(func() {
 		components.Icon(c, lucide.SquareTerminal()).Size(13, 13).Shrink(0).TextColor(t.TextMuted)
-		components.Text(c, strconv.Itoa(total)).FontSize(11).TextColor(t.TextMuted)
+		components.Text(c, strconv.Itoa(total)).FontSize(11).TextColor(t.TextMuted).Shrink(0)
 	})
+	if s.terminalSwitcherOpen {
+		button.Background(t.Text.Alpha(.06))
+	}
 	if button.Clicked() {
 		s.terminalSwitcherOpen = !s.terminalSwitcherOpen
 		s.terminalSwitcherQuery = ""
 		s.terminalSwitcherFocus = true
 	}
-	components.Popover(c, button, &s.terminalSwitcherOpen, func(panel ui.Element) {
-		panel.Width(t.Space(80)).Gap(t.Space(1.5))
+	if total == 0 {
+		// Nothing to list, so the popover stays closed.
+		s.terminalSwitcherOpen = false
+		return
+	}
+	panel := components.Popover(c, button, &s.terminalSwitcherOpen, func(panel ui.Element) {
+		panel.Width(t.Space(84)).Gap(t.Space(1.5))
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
 			components.Text(c, s.text("已打开的终端")).FontSize(12).Bold().Grow(1).MinWidth(0).SingleLine()
 			components.Text(c, strconv.Itoa(s.openTerminalCount())).FontSize(11).TextColor(t.TextMuted)
@@ -107,7 +154,7 @@ func (s *settings) footerTerminalSwitcher(c *ui.Context, total int) {
 		shown := 0
 		scroll := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().Height(t.Space(70))
 		scroll.Children(func() {
-			ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(1)).Children(func() {
+			ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(1.5)).Children(func() {
 				for _, key := range keys {
 					key := key
 					tabs := s.terminalTabs[key]
@@ -147,23 +194,22 @@ func (s *settings) footerTerminalSwitcher(c *ui.Context, total int) {
 								row.Background(t.SurfaceHover)
 							}
 							row.Children(func() {
-								components.Icon(c, lucide.SquareTerminal()).Size(15, 15).Shrink(0).TextColor(t.TextMuted)
+								s.terminalTypeGlyph(c, tab.preset.Type, 15, t.TextMuted)
 								ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 									components.Text(c, s.terminalName(tab.preset)).FontSize(12).SingleLine().Ellipsis("…")
 									if detail := strings.TrimSpace(tab.preset.Command); detail != "" {
 										components.Text(c, detail).FontSize(10).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 									}
 								})
-								if components.IconButton(c, lucide.X(), s.text("关闭终端"), components.IconButtonCompact).Clicked() {
+								s.terminalCloseButton(c, tab, func() {
 									s.closeTerminalTab(key, index)
 									if s.openTerminalCount() == 0 {
 										s.terminalSwitcherOpen = false
 									}
-								}
+								})
 							})
 							if row.Clicked() {
-								s.openTerminalFromFooter(key, tab.id)
-								s.terminalSwitcherOpen = false
+								s.showOpenTerminal(key, tab.id)
 							}
 						}
 					})
@@ -174,6 +220,10 @@ func (s *settings) footerTerminalSwitcher(c *ui.Context, total int) {
 			components.Text(c, s.text("没有匹配的终端")).FontSize(11).TextColor(t.TextMuted).Padding(t.Space(2), 0)
 		}
 	})
+	region := c.Resolve(s.terminalRegion)
+	if panel.Dismissed() && region.Valid() && region.PressedInside() {
+		s.terminalSwitcherOpen = true
+	}
 }
 
 // terminalProjectPath is the real path of a terminal key, for display.
@@ -202,29 +252,4 @@ func (s *settings) terminalProjectLabel(key string) string {
 		label = filepath.Base(key)
 	}
 	return label
-}
-
-// openTerminalFromFooter shows a terminal from the status bar, switching to its
-// project first when it belongs to another one.
-func (s *settings) openTerminalFromFooter(key string, id int) {
-	if terminalKey(s.overview.SelectedPath) != key {
-		var target *projectNode
-		walkProjects(s.projectTree, func(n *projectNode) {
-			if target == nil && n.Repository && terminalKey(n.Path) == key {
-				target = n
-			}
-		})
-		if target != nil {
-			s.selectProject(target, s.repositoryDispatch())
-		}
-	}
-	tabs := s.terminalTabs[key]
-	for index, tab := range tabs {
-		if tab.id == id {
-			s.terminalActive[key] = index
-			break
-		}
-	}
-	s.content = contentTerminal
-	s.invalidate()
 }

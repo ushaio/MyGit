@@ -22,6 +22,10 @@ type CollapsibleOptions struct {
 	ArrowPosition ArrowPosition
 	Leading       func()
 	Trailing      func()
+	// Sticky pins the header to the top of the nearest scroll container while
+	// the section is in view, so a long list keeps its heading. The header
+	// paints the surface behind it, covering the rows that scroll beneath.
+	Sticky bool
 }
 
 // DisclosureParts exposes the container and disclosure button for this frame.
@@ -59,9 +63,18 @@ func Collapsible(c *ui.Context, label string, open *bool, options CollapsibleOpt
 		}
 		if options.Trailing == nil {
 			trigger()
+			if options.Sticky {
+				result.Trigger.Sticky().Top(0).Background(t.Surface.Alpha(1))
+			}
 		} else {
 			// The trailing content sits beside the trigger, so it never toggles.
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
+			header := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2))
+			if options.Sticky {
+				// The row is the header, so it is what pins; the trigger inside
+				// it is only as tall as its own text.
+				header.Sticky().Top(0).Background(t.Surface.Alpha(1))
+			}
+			header.Children(func() {
 				trigger()
 				result.Trigger.AlignSelf(ui.Center).MinWidth(0)
 				ui.Spacer(c)

@@ -7,9 +7,14 @@ dist/
 .testhome/
 .testrun.log
 *.log
+.tmp/
 
 # Editor / OS
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
+.alma-snapshots
+.alma/
+*_tmp_test.go
+mygo-update.key

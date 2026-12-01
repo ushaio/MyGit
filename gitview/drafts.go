@@ -9,18 +9,22 @@ import (
 // forgets it when empty. It saves the view's state only when the draft
 // changed.
 func (v *View) saveDraft() {
-	if v.path == "" {
+	v.saveDraftAt(v.path)
+}
+
+func (v *View) saveDraftAt(path string) {
+	if path == "" {
 		return
 	}
-	message := v.messages[v.path]
+	message := v.messages[path]
 	drafts := maps.Clone(v.state.Drafts)
 	if drafts == nil {
 		drafts = map[string]string{}
 	}
 	if message == "" {
-		delete(drafts, v.path)
+		delete(drafts, path)
 	} else {
-		drafts[v.path] = message
+		drafts[path] = message
 	}
 	if maps.Equal(drafts, v.state.Drafts) {
 		return

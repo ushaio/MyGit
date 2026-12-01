@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -359,9 +361,6 @@ func (s *WorkflowService) Inputs(target WorkflowTarget, workflowPath, ref string
 	if err := json.Unmarshal(body, &content); err != nil {
 		return nil, fmt.Errorf("无法解析 GitHub 的文件内容：%w", err)
 	}
-	if strings.TrimSpace(content.Content) == "" {
-		return []WorkflowInput{}, nil
-	}
 	encoding := strings.ToLower(strings.TrimSpace(content.Encoding))
 	if encoding != "" && encoding != "base64" {
 		return nil, fmt.Errorf("不支持的文件编码 %q", content.Encoding)
@@ -374,8 +373,7 @@ func (s *WorkflowService) Inputs(target WorkflowTarget, workflowPath, ref string
 }
 
 // Dispatch triggers a workflow_dispatch run. The value for each input is taken
-// from its Default field; only non-empty values are sent, and missing required
-// inputs are rejected before the request.
+// from its Default field; invalid inputs are rejected before the request.
 func (s *WorkflowService) Dispatch(target WorkflowTarget, workflowID int64, ref string, inputs []WorkflowInput) error {
 	if err := s.requireGitHub(target); err != nil {
 		return err
@@ -387,6 +385,9 @@ func (s *WorkflowService) Dispatch(target WorkflowTarget, workflowID int64, ref 
 	if trimmedRef == "" {
 		return errors.New("请选择要运行工作流的分支或标签（ref）")
 	}
+	if err := ValidateInputs(inputs); err != nil {
+		return err
+	}
 	body := struct {
 		Ref    string            `json:"ref"`
 		Inputs map[string]string `json:"inputs"`
@@ -396,14 +397,10 @@ func (s *WorkflowService) Dispatch(target WorkflowTarget, workflowID int64, ref 
 		if name == "" {
 			continue
 		}
-		value := strings.TrimSpace(input.Default)
-		if value == "" {
-			if input.Required {
-				return fmt.Errorf("参数 %q 为必填项", name)
-			}
+		if strings.TrimSpace(input.Default) == "" && (input.Type == "number" || input.Type == "boolean" || input.Type == "choice") {
 			continue
 		}
-		body.Inputs[name] = value
+		body.Inputs[name] = input.Default
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -424,6 +421,34 @@ func (s *WorkflowService) Dispatch(target WorkflowTarget, workflowID int64, ref 
 		return nil
 	}
 	return gitHubError(status, respBody)
+}
+
+func ValidateInputs(inputs []WorkflowInput) error {
+	for _, input := range inputs {
+		value := input.Default
+		if strings.TrimSpace(value) == "" {
+			if input.Required {
+				return fmt.Errorf("参数 %q 为必填项", input.Name)
+			}
+			continue
+		}
+		switch input.Type {
+		case "boolean":
+			if value != "true" && value != "false" {
+				return fmt.Errorf("参数 %q 必须为 true 或 false", input.Name)
+			}
+		case "choice":
+			if !slices.Contains(input.Options, value) {
+				return fmt.Errorf("参数 %q 必须选择一个有效选项", input.Name)
+			}
+		case "number":
+			n, err := strconv.ParseFloat(value, 64)
+			if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || !json.Valid([]byte(value)) {
+				return fmt.Errorf("参数 %q 必须为有效数字", input.Name)
+			}
+		}
+	}
+	return nil
 }
 
 // Rerun re-runs a completed workflow run.
@@ -565,27 +590,33 @@ func stripWhitespace(value string) string {
 }
 
 // parseWorkflowInputs reads on.workflow_dispatch.inputs from workflow YAML. The
-// `on` key can be a string, a list or a mapping; a scalar or list form has no
-// inputs. Returns an empty slice (not nil) when there is nothing to parse.
+// `on` key can be a string, a list or a mapping. A workflow without the dispatch
+// event is rejected; a dispatch event with no inputs returns an empty slice.
 func parseWorkflowInputs(data []byte) ([]WorkflowInput, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		return nil, fmt.Errorf("无法解析工作流 YAML：%w", err)
 	}
 	root := documentRoot(&document)
-	if root == nil || root.Kind != yaml.MappingNode {
-		return []WorkflowInput{}, nil
-	}
-
 	onNode := mappingValue(root, "on")
 	if onNode == nil {
+		return nil, errors.New("该工作流未配置 workflow_dispatch，无法手动运行")
+	}
+	if onNode.Kind == yaml.ScalarNode && onNode.Value == "workflow_dispatch" {
 		return []WorkflowInput{}, nil
 	}
-	if onNode.Kind != yaml.MappingNode {
-		return []WorkflowInput{}, nil
+	if onNode.Kind == yaml.SequenceNode {
+		for _, event := range onNode.Content {
+			if event.Value == "workflow_dispatch" {
+				return []WorkflowInput{}, nil
+			}
+		}
 	}
 	dispatchNode := mappingValue(onNode, "workflow_dispatch")
-	if dispatchNode == nil || dispatchNode.Kind != yaml.MappingNode {
+	if dispatchNode == nil {
+		return nil, errors.New("该工作流未配置 workflow_dispatch，无法手动运行")
+	}
+	if dispatchNode.Kind != yaml.MappingNode {
 		return []WorkflowInput{}, nil
 	}
 	inputsNode := mappingValue(dispatchNode, "inputs")

@@ -119,9 +119,8 @@ type WorkflowAccount struct {
 }
 
 // WorkflowInput is one workflow_dispatch parameter definition. Default doubles
-// as the value the user submits back to Dispatch: the fixed interface is
-// definition-shaped, so Dispatch reads each input's value from Default and only
-// sends the non-empty ones.
+// as the value the user submits back to Dispatch, including an explicit empty
+// value that overrides a default in the workflow file.
 type WorkflowInput struct {
 	Name        string
 	Description string
@@ -170,9 +169,10 @@ const (
 
 // WorkflowService backs the workflow panel.
 type WorkflowService struct {
-	client  httpDoer
-	creds   credentialStore
-	apiBase string // GitHub REST base; tests point this at an httptest server
+	resolveToken func(WorkflowTarget) (string, error)
+	client       httpDoer
+	creds        credentialStore
+	apiBase      string // GitHub REST base; tests point this at an httptest server
 
 	mu     sync.Mutex
 	logins map[string]string // "platform|host" → login, cached after SaveToken
@@ -182,6 +182,12 @@ type WorkflowService struct {
 // shared http.DefaultClient.
 func NewWorkflowService() *WorkflowService {
 	return newWorkflowService(http.DefaultClient, keyringCredentialStore{}, defaultGitHubAPIBase)
+}
+
+func NewWorkflowServiceWithTokenResolver(resolve func(WorkflowTarget) (string, error)) *WorkflowService {
+	s := NewWorkflowService()
+	s.resolveToken = resolve
+	return s
 }
 
 // newWorkflowService is the injectable constructor used by tests.
@@ -279,6 +285,9 @@ func credentialAccount(platform, host string) string {
 
 // tokenFor reads the stored token, treating "not found" as an empty token.
 func (s *WorkflowService) tokenFor(target WorkflowTarget) (string, error) {
+	if s.resolveToken != nil {
+		return s.resolveToken(target)
+	}
 	token, err := s.creds.Get(workflowKeyringService, credentialAccount(target.Platform, target.Host))
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {

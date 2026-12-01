@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, platform: "windows/amd64,windows/arm64" }
+          - { name: macOS, os: macos-latest, platform: "darwin/arm64,darwin/amd64" }
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Configure Git identity for tests
+        run: |
+          git config --global user.name "MyGit CI"
+          git config --global user.email "mygit-ci@users.noreply.github.com"
+      - run: go test ./...
+      - run: go vet ./...
+      - name: Build signed updates and upload to draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          BUILD_PLATFORM: ${{ matrix.platform }}
+        run: |
+          test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo "Missing MYGO_UPDATER_PRIVATE_KEY repository secret"; exit 1; }
+          go tool mygo build -version "$RELEASE_TAG" -platform "$BUILD_PLATFORM" -upload

@@ -12,8 +12,17 @@
   "linux": {
     "maintainer": "ushaio",
     "comment": "以 worktree 为中心的桌面 Git 客户端",
-    "categories": ["Development", "RevisionControl"],
+    "categories": [
+      "Development",
+      "RevisionControl"
+    ],
     "webview": false,
     "command": "mygit"
+  },
+  "updates": {
+    "publicKey": "nzTvT9CNj6qQGsdNcfzYpDXcWwIKGYmcoGMtSmcAgGM=",
+    "github": "ushaio/MyGit",
+    "deltas": 0,
+    "changelog": "docs/release-notes.md"
   }
 }

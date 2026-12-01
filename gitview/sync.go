@@ -179,7 +179,10 @@ func (v *View) syncRepository(op, failed string, run func(git Git, path string) 
 // write runs a Git write as syncRepository does, then done unless it is nil
 // or the write failed.
 func (v *View) write(op, failed string, run func(git Git, path string) error, done func()) {
-	path := v.path
+	v.writePath(v.path, op, failed, run, done)
+}
+
+func (v *View) writePath(path, op, failed string, run func(git Git, path string) error, done func()) {
 	if v.syncing[path] != "" || path == "" {
 		return
 	}

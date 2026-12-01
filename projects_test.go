@@ -219,7 +219,7 @@ func TestProjectContextMenu(t *testing.T) {
 	if removed == nil || !removed.Removed {
 		t.Fatalf("project was not removed: %+v", removed)
 	}
-	if _, _, visible := sidebarProjects(s.projectTree, nil); visible[removed] {
+	if _, _, visible := s.sidebarProjects(s.projectTree, nil); visible[removed] {
 		t.Fatal("removed project is still visible")
 	}
 	if s.selectedProject == nil || s.selectedProject.Path != beta {
@@ -416,5 +416,136 @@ func TestProjectIcon(t *testing.T) {
 	}
 	if repo.Icon != "" || s.projectImage(repo) != nil {
 		t.Fatal("icon was not reset")
+	}
+}
+
+// A sidebar list follows the order its projects were dragged into, while a
+// project the list does not name still follows alphabetically.
+func TestProjectOrderFollowsDrag(t *testing.T) {
+	s := &settings{systemLanguage: "en", statePath: filepath.Join(t.TempDir(), "state.yaml")}
+	nodes := []*projectNode{
+		{Path: "/p/alpha", Repository: true},
+		{Path: "/p/beta", Repository: true},
+		{Path: "/p/gamma", Repository: true},
+	}
+	s.projectTree = &projectNode{Children: nodes}
+	s.sortProjectsIn(reposID, nodes)
+	if got := nodes[0].Path; got != "/p/alpha" {
+		t.Fatalf("default order: %v", pathsOf(nodes))
+	}
+	// Drag alpha onto gamma's lower half: it lands after gamma.
+	s.moveProjectIn(reposID, "/p/alpha", "/p/gamma", true)
+	fresh := []*projectNode{
+		{Path: "/p/alpha", Repository: true},
+		{Path: "/p/beta", Repository: true},
+		{Path: "/p/gamma", Repository: true},
+		{Path: "/p/delta", Repository: true},
+	}
+	s.sortProjectsIn(reposID, fresh)
+	// delta is new, so it follows the dragged ones alphabetically.
+	want := []string{"/p/beta", "/p/gamma", "/p/alpha", "/p/delta"}
+	if got := pathsOf(fresh); !equalPaths(got, want) {
+		t.Fatalf("dragged order: %v want %v", got, want)
+	}
+}
+
+// Dropping above a row puts the project before it.
+func TestProjectDragAbovePutsBefore(t *testing.T) {
+	s := &settings{systemLanguage: "en", statePath: filepath.Join(t.TempDir(), "state.yaml")}
+	s.projectTree = &projectNode{Children: []*projectNode{
+		{Path: "/p/alpha", Repository: true},
+		{Path: "/p/beta", Repository: true},
+		{Path: "/p/gamma", Repository: true},
+	}}
+	s.state.ProjectOrder = map[string][]string{reposID: {"/p/alpha", "/p/beta", "/p/gamma"}}
+	s.moveProjectIn(reposID, "/p/gamma", "/p/alpha", false)
+	if got := s.state.ProjectOrder[reposID]; !equalPaths(got, []string{"/p/gamma", "/p/alpha", "/p/beta"}) {
+		t.Fatalf("order: %v", got)
+	}
+}
+
+// A drop from another list does nothing, and a project cannot be dropped onto
+// itself.
+func TestProjectDragIgnoresForeignLists(t *testing.T) {
+	s := &settings{systemLanguage: "en", statePath: filepath.Join(t.TempDir(), "state.yaml")}
+	s.projectTree = &projectNode{Children: []*projectNode{
+		{Path: "/p/alpha", Repository: true},
+		{Path: "/p/beta", Repository: true},
+	}}
+	s.state.ProjectOrder = map[string][]string{reposID: {"/p/alpha", "/p/beta"}}
+	s.moveProjectIn(reposID, "/p/alpha", "/p/alpha", true)
+	s.moveProjectIn("pinned", "/p/alpha", "/p/beta", true)
+	if got := s.state.ProjectOrder[reposID]; !equalPaths(got, []string{"/p/alpha", "/p/beta"}) {
+		t.Fatalf("order changed: %v", got)
+	}
+	if _, ok := s.state.ProjectOrder["pinned"]; ok {
+		t.Fatal("a foreign list was written")
+	}
+}
+
+func pathsOf(nodes []*projectNode) []string {
+	paths := make([]string, len(nodes))
+	for i, node := range nodes {
+		paths[i] = node.Path
+	}
+	return paths
+}
+
+func equalPaths(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Dragging a project row onto another reorders the list, dropping above the
+// row's middle for before and below for after.
+func TestProjectRowDragReorder(t *testing.T) {
+	dir := t.TempDir()
+	alpha := &projectNode{Path: filepath.Join(dir, "alpha"), Repository: true}
+	beta := &projectNode{Path: filepath.Join(dir, "beta"), Repository: true}
+	gamma := &projectNode{Path: filepath.Join(dir, "gamma"), Repository: true}
+	nodes := []*projectNode{alpha, beta, gamma}
+	s := &settings{systemLanguage: "en", statePath: filepath.Join(dir, "state.yaml")}
+	s.projectTree = &projectNode{Children: nodes}
+	s.selectedProject = alpha
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Width(260).Children(func() {
+			for _, node := range nodes {
+				s.projectRow(c, node, 0, nil, reposID)
+			}
+		})
+	}, 260, 260)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	first, ok := tt.Find("alpha")
+	if !ok {
+		t.Fatalf("the first project is not shown: %v", tt.Texts())
+	}
+	last, _ := tt.Find("gamma")
+	x, y := first.X+first.W/2, first.Y+first.H/2
+	tt.Press(x, y)
+	tt.Frame()
+	tt.Move(x, y+30)
+	tt.Frame()
+	// Below gamma's middle: alpha lands after it.
+	tt.Move(last.X+last.W/2, last.Y+last.H*0.8)
+	tt.Frame()
+	tt.Release(last.X+last.W/2, last.Y+last.H*0.8)
+	tt.Frame()
+	want := []string{beta.Path, gamma.Path, alpha.Path}
+	if got := s.projectsIn(reposID); !equalPaths(got, want) {
+		t.Fatalf("order after dragging: %v want %v", got, want)
+	}
+	// The dragged order is what the next launch shows.
+	fresh := []*projectNode{alpha, beta, gamma}
+	s.sortProjectsIn(reposID, fresh)
+	if got := pathsOf(fresh); !equalPaths(got, want) {
+		t.Fatalf("restored order: %v want %v", got, want)
 	}
 }

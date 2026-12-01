@@ -76,12 +76,16 @@ type Options struct {
 	// leaves such branches alone.
 	OpenWorktree func(path string)
 	// Worktrees lists the repository's worktrees below the refs pane's
-	// entries, above its refs, when it has more than one, the shown one in bold;
+	// entries, above its refs, with the shown one in bold;
 	// double-clicking another goes to OpenWorktree.
 	Worktrees bool
 	// Overlay builds content floating at the top of the section, such as a
 	// command panel, whose rows the history keeps clear of.
 	Overlay func(c *ui.Context)
+	// Nav lists extra entries in the refs pane, below the history entry and
+	// above the ref groups. Choosing one shows its Build beside the refs pane
+	// in place of the Git sections, such as another whole view.
+	Nav []NavItem
 	// SaveFile asks where to save data such as a patch or file under name,
 	// writes it there and returns the chosen path, or "" when canceled. It
 	// runs off the UI thread. Nil uses MyGo's save dialog.
@@ -101,6 +105,20 @@ type Options struct {
 	AICommit func(path string) (string, error)
 	// DialogInset keeps the view's dialogs below a host title bar.
 	DialogInset func(c *ui.Context) float32
+}
+
+// NavItem is an extra refs-pane entry the host adds below the history entry
+// and above the ref groups. Choosing it shows Build beside the refs pane
+// instead of the Git sections.
+type NavItem struct {
+	// Key identifies the entry; it is unique among the view's nav items.
+	Key string
+	// Text names the entry, localized for the current language.
+	Text func(c *ui.Context) string
+	// Icon leads the entry; nil leaves it without one.
+	Icon func() *ui.SVG
+	// Build renders the section shown while the entry is chosen.
+	Build func(c *ui.Context)
 }
 
 // State is the view's remembered layout and choices.
@@ -190,6 +208,8 @@ const (
 	// sectionCompare lists the files two commits or a commit and the
 	// worktree differ in.
 	sectionCompare
+	// sectionNav shows one of the host's extra nav entries, named by nav.
+	sectionNav
 )
 
 // View is the repository view of one worktree at a time.
@@ -201,6 +221,8 @@ type View struct {
 	// path is the worktree shown.
 	path    string
 	section section
+	// nav names the extra nav entry shown while section is sectionNav.
+	nav string
 	// operation is the Git operation that stopped in the worktree, such as
 	// a conflicted merge, until the user completes or aborts it. amend
 	// records that the commit box will replace the checked out commit, and
@@ -396,6 +418,7 @@ func (v *View) SetPath(path string) {
 	v.seekChanges = true
 	v.clearHistory()
 	v.ref = ""
+	v.nav = ""
 	v.clearStash()
 	v.clearCompare()
 	v.tracking = Tracking{}
@@ -403,6 +426,11 @@ func (v *View) SetPath(path string) {
 	v.fileHistory.open, v.blame.open, v.search.open = false, false, false
 	v.interactive.open, v.bulk.open = false, false
 	v.discardChange = discardChange{}
+	v.dialog = syncDialog{generation: v.dialog.generation + 1}
+	v.action.open, v.deletion.open, v.discarding.open, v.restoring.open = false, false, false, false
+	v.rebase.open, v.reset.open, v.cherryPick.open, v.revert.open = false, false, false, false
+	v.pushTag.open, v.stashDialog.open, v.applyStash.open = false, false, false
+	v.stashRename.open, v.stashDeletion.open = false, false
 	v.remoteDialog.open, v.remoteDeletion.open = false, false
 	v.stale = staleBranches{generation: v.stale.generation + 1}
 	v.Reload()
@@ -716,6 +744,10 @@ func (v *View) Layout(c *ui.Context) {
 				v.filesView(c, v.stashFiles, v.text("no_changes"))
 			case sectionCompare:
 				v.compareView(c)
+			case sectionNav:
+				if build := v.navBuild(); build != nil {
+					build(c)
+				}
 			default:
 				v.filesView(c, v.current, "")
 			}
@@ -754,6 +786,25 @@ func (v *View) Layout(c *ui.Context) {
 	v.historySearchDialogView(c)
 	v.interactiveRebaseDialogView(c)
 	v.bulkDialogView(c)
+}
+
+// navBuild returns the build callback of the chosen extra nav entry, or nil.
+func (v *View) navBuild() func(c *ui.Context) {
+	for _, item := range v.opts.Nav {
+		if item.Key == v.nav {
+			return item.Build
+		}
+	}
+	return nil
+}
+
+// Nav reports the extra refs-pane entry currently shown, or "" while a Git
+// section shows.
+func (v *View) Nav() string {
+	if v.section == sectionNav {
+		return v.nav
+	}
+	return ""
 }
 
 // overlay floats the host's overlay at the top of the section, measuring
@@ -817,6 +868,24 @@ func (v *View) refsPane(c *ui.Context) {
 				v.section, v.ref, v.seekChanges = sectionCommits, "", false
 				v.targetChanged()
 			}
+			// The host's extra entries, such as a whole separate view, sit
+			// between the history and the ref groups.
+			for _, item := range v.opts.Nav {
+				label := item.Key
+				if item.Text != nil {
+					label = item.Text(c)
+				}
+				var icon *ui.SVG
+				if item.Icon != nil {
+					icon = item.Icon()
+				}
+				selected := v.section == sectionNav && v.nav == item.Key
+				if sidebarItem(c, label, icon, selected, nil).Clicked() {
+					v.nav, v.section, v.ref, v.seekChanges = item.Key, sectionNav, "", false
+					v.targetChanged()
+					c.Invalidate()
+				}
+			}
 			if v.compare.from != "" {
 				row := sidebarItem(c, v.text("compare_refs"), lucide.GitCompare(), v.section == sectionCompare, nil)
 				components.Tooltip(c, row, v.compareLabel())
@@ -825,8 +894,7 @@ func (v *View) refsPane(c *ui.Context) {
 					v.targetChanged()
 				}
 			}
-			// A repository's only worktree needs no list.
-			if v.opts.Worktrees && len(v.repo.checkouts) > 1 {
+			if v.opts.Worktrees {
 				if checkouts := filterCheckouts(v.repo.checkouts, query); len(checkouts) > 0 {
 					found = true
 					v.refGroup(c, "worktrees", v.text("worktrees"), lucide.FolderGit2(), true, query != "", nil, func() { v.worktreeRows(c, checkouts) })

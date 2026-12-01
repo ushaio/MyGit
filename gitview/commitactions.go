@@ -39,7 +39,7 @@ func (v *View) openReset(t refTarget) {
 // resetDialogView asks for the reset type and runs the reset.
 func (v *View) resetDialogView(c *ui.Context) {
 	d := &v.reset
-	args := map[string]any{"Name": d.target.name, "Current": v.checkedOutName()}
+	args := map[string]any{"Name": d.target.name, "Current": v.checkedOutLabel()}
 	title := v.text("ref_reset_title")
 	description := v.textf("ref_reset_description", args)
 	if v.tracking.Branch == "" {

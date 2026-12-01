@@ -80,6 +80,14 @@ func (s *settings) gitView() *gitview.View {
 		// The refs pane lists the worktrees, including one added from a
 		// ref's menu once Git lists it.
 		Worktrees: true,
+		// The refs pane also leads to the repository's workflows, shown
+		// beside it in place of the Git sections.
+		Nav: []gitview.NavItem{{
+			Key:   "workflows",
+			Text:  func(*ui.Context) string { return s.text("工作流") },
+			Icon:  lucide.Workflow,
+			Build: func(c *ui.Context) { s.workflowSection(c) },
+		}},
 		OnWrite: func(op, _ string) {
 			if op == gitview.OpWorktree {
 				s.reloadWorktrees()
@@ -133,7 +141,7 @@ func (s *settings) emptyState(c *ui.Context) {
 		ui.Column(c).Width(t.Space(96)).AlignItems(ui.Center).Gap(t.Space(3)).Children(func() {
 			components.Icon(c, lucide.FolderGit2()).Size(t.Space(9), t.Space(9)).TextColor(t.TextMuted.Alpha(.45))
 			components.Text(c, s.text("还没有打开的项目")).FontSize(t.Rem(1.25)).Bold().TextColor(t.Text)
-			components.Text(c, s.text("在左侧添加文件夹，MyGit 会扫描其中的 Git 仓库与 worktree。")).
+			components.Text(c, s.text("选择文件夹扫描 Git 仓库，按仓库路径导入项目与 worktree。")).
 				FontSize(13).Wrap().FillWidth().TextColor(t.TextMuted)
 			if components.Button(c, s.text("添加项目"), components.ButtonPrimary).Clicked() {
 				s.openAddProjectDialog()
@@ -154,8 +162,6 @@ func (s *settings) repositoryPage(c *ui.Context) {
 		switch s.content {
 		case contentTerminal:
 			s.terminalPage(c)
-		case contentWorkflows:
-			s.workflowsPage(c)
 		case contentGit:
 			if s.overview.Loading {
 				s.repositoryMessage(c, s.text("正在读取 worktree…"))
@@ -169,6 +175,7 @@ func (s *settings) repositoryPage(c *ui.Context) {
 			}
 		}
 		s.terminalDialogView(c)
+		s.workflowDispatchDialog(c)
 	})
 }
 
@@ -176,10 +183,26 @@ func (s *settings) repositoryPage(c *ui.Context) {
 // below, with the settings and command overlays drawn over both.
 func (s *settings) rootContent(c *ui.Context) {
 	ui.Column(c).Fill().Children(func() {
-		ui.Column(c).Grow(1).MinHeight(0).Children(func() { s.welcome(c) })
-		s.bottomBar(c)
+		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+			if s.gh.browse != nil {
+				s.githubRepoPage(c)
+				return
+			}
+			if s.gh.gridOpen {
+				s.githubGridPage(c)
+				return
+			}
+			s.welcome(c)
+		})
+		if !s.showingGitHub() {
+			s.bottomBar(c)
+		}
 	})
 	s.addProjectDialogView(c)
+	s.projectImportDialogView(c)
+	s.terminalRestoreView(c)
+	s.quitConfirmView(c)
+	s.githubListDialogView(c)
 	s.render(c)
 	s.renderCommands(c)
 }
@@ -194,6 +217,14 @@ func (s *settings) repositoryMessage(c *ui.Context, message string) {
 // adding a toolbar strip: the project's name, the view's toolbar centered
 // between the sides, and the launchers.
 func (s *settings) repositoryTitle(c *ui.Context) {
+	if s.gh.browse != nil {
+		s.githubRepoTitle(c)
+		return
+	}
+	if s.gh.gridOpen {
+		s.githubGridTitle(c)
+		return
+	}
 	project := s.selectedProject
 	if project == nil || !project.Repository {
 		components.Text(c, "MyGit").Bold()

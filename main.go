@@ -50,8 +50,41 @@ func main() {
 		settings.scanProjects()
 		settings.detectLaunchers(mygo.RunOnMain)
 		mygo.App.SetMenu(settings.menu())
-		shell.Window().OnClose(func(*mygo.CloseEvent) { settings.saveSidebarState() })
+		// Coming back to the window is the moment a repository cloned in
+		// another app becomes visible, so look again then. The scan is cheap
+		// and debounced; it also keeps a focus storm from scanning twice.
+		shell.Window().OnFocus(settings.rescanOnFocus)
+		// A session the OS ends takes the app down whatever the sheet says, so
+		// the close that follows must not ask.
+		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+			if e.SessionEnding {
+				settings.sessionEnding = true
+			}
+		})
+		shell.Window().OnClose(func(e *mygo.CloseEvent) {
+			if settings.preventCloseForUpdate() {
+				e.PreventDefault()
+				return
+			}
+			// Closing the window quits the app, so it asks first unless the
+			// user turned the question off; the sheet closes the window again
+			// once answered.
+			if !settings.quitConfirmed && settings.askQuit() {
+				e.PreventDefault()
+				return
+			}
+			settings.quitConfirmed = false
+			// The open terminals are recorded before the state is written, so
+			// the next launch can offer to start them again.
+			settings.rememberTerminalSessions()
+			settings.saveSidebarState()
+		})
 		shell.Window().OnClosed(func() {
+			settings.closeUpdates()
+			if settings.projectImport != nil {
+				settings.projectImport.cancel()
+				settings.projectImport = nil
+			}
 			settings.cancelWorktrees()
 			if settings.repo.view != nil {
 				settings.repo.view.Close()

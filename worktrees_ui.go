@@ -30,14 +30,17 @@ func (s *settings) cancelWorktrees() {
 func (s *settings) selectProject(node *projectNode, onMain func(func())) {
 	s.cancelWorktrees()
 	s.repo.dispatch = onMain
-	if node != s.selectedProject {
-		// Another repository opens on its Git page.
-		s.content = contentGit
-	}
+	// Choosing a local project leaves the read-only GitHub repository page.
+	s.gh.browse = nil
+	s.gh.gridOpen = false
 	s.selectedProject = node
 	if node == nil || !node.Repository {
 		return
 	}
+	// The chosen page survives the switch: a user working in terminals keeps
+	// the terminal page when they pick another repository. No shell starts
+	// here, though; browsing the sidebar must not spawn a process per project.
+	// The page's own empty state starts one when the user asks.
 	if s.state.SelectedProjects == nil {
 		s.state.SelectedProjects = make(map[string]string)
 	}

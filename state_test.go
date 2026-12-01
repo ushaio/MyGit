@@ -223,7 +223,7 @@ func TestPinnedProjectGroupsAndRestore(t *testing.T) {
 	if !pinned.Pinned || s.selectedProject != pinned || view.HasText("group") || !view.HasText("repo") || !view.HasText("other") || !view.HasText("置顶") || !view.HasText("未分组项目") {
 		t.Fatal("pinning did not move the project out of its hierarchy", view.Texts())
 	}
-	pins, _, visible := sidebarProjects(root, nil)
+	pins, _, visible := s.sidebarProjects(root, nil)
 	if len(pins) != 1 || pins[0] != pinned || visible[pinned] || visible[group] || !visible[other] || !group.Open {
 		t.Fatal("incorrect projection or expansion changed")
 	}
@@ -257,22 +257,23 @@ func TestPinnedProjectGroupsAndRestore(t *testing.T) {
 }
 
 func TestPinnedProjectionIgnoresCollapsedAncestors(t *testing.T) {
+	s := &settings{}
 	first := &projectNode{Path: "/projects/a/same", Repository: true, Pinned: true, Missing: true}
 	second := &projectNode{Path: "/projects/b/same", Repository: true, Pinned: true}
 	root := &projectNode{Path: "/projects", Children: []*projectNode{
 		{Path: "/projects/a", Children: []*projectNode{first}},
 		{Path: "/projects/b", Children: []*projectNode{second}},
 	}}
-	pins, _, visible := sidebarProjects(root, nil)
+	pins, _, visible := s.sidebarProjects(root, nil)
 	if len(pins) != 2 || pins[0] != first || pins[1] != second || visible[root] {
 		t.Fatal("collapsed, missing or same-name projects lost")
 	}
-	pins, _, visible = sidebarProjects(second, nil)
+	pins, _, visible = s.sidebarProjects(second, nil)
 	if len(pins) != 1 || visible[second] {
 		t.Fatal("repository root not pinned")
 	}
 	second.Pinned = false
-	pins, _, visible = sidebarProjects(second, nil)
+	pins, _, visible = s.sidebarProjects(second, nil)
 	if len(pins) != 0 || !visible[second] {
 		t.Fatal("repository root not restored")
 	}

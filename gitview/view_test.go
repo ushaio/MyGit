@@ -844,7 +844,7 @@ func TestViewBranchMenu(t *testing.T) {
 }
 
 // With Worktrees set, the refs pane lists the repository's worktrees between
-// its entries and the branches once it has more than one; double-clicking another opens it through
+// its entries and the branches; double-clicking another opens it through
 // OpenWorktree.
 func TestViewListsWorktrees(t *testing.T) {
 	// The view shows a path as Git lists it.
@@ -862,8 +862,8 @@ func TestViewListsWorktrees(t *testing.T) {
 	pump(func() bool { return !v.Loading() && len(v.repo.checkouts) == 1 })
 	view := ui.NewTester(viewFrame(v), 1000, 700)
 	view.Frame()
-	if view.HasText("Worktrees") {
-		t.Fatal("the only worktree listed")
+	if !view.HasText("Worktrees") || !view.HasText("demo") {
+		t.Fatalf("single worktree group: %v", view.Texts())
 	}
 
 	other := filepath.Join(root, "demo-topic")
@@ -897,5 +897,63 @@ func TestViewListsWorktrees(t *testing.T) {
 	view.Frame()
 	if view.HasText("Worktrees") {
 		t.Fatal("worktrees listed without the option")
+	}
+}
+
+func TestViewMergeDialogNamesTrackedBranch(t *testing.T) {
+	dir := t.TempDir()
+	origin := filepath.Join(dir, "origin.git")
+	git(t, dir, "init", "-q", "--bare", "-b", "main", origin)
+	upstream := filepath.Join(dir, "upstream.git")
+	git(t, dir, "init", "-q", "--bare", "-b", "main", upstream)
+	seed := filepath.Join(dir, "seed")
+	git(t, dir, "clone", "-q", upstream, seed)
+	git(t, seed, "commit", "-q", "--allow-empty", "-m", "theirs")
+	git(t, seed, "push", "-q", "origin", "main")
+	repo := filepath.Join(dir, "repo")
+	git(t, dir, "clone", "-q", origin, repo)
+	git(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
+	git(t, repo, "push", "-q", "origin", "main")
+	git(t, repo, "remote", "add", "upstream", upstream)
+	git(t, repo, "fetch", "-q", "upstream")
+
+	v, pump := testView(t, Options{})
+	v.SetPath(repo)
+	ready := func() bool { return !v.Loading() && v.Syncing() == "" && v.repo.loaded }
+	pump(ready)
+	view := ui.NewTester(viewFrame(v), 1000, 700)
+	view.SetPreferences(ui.Preferences{ReduceMotion: true})
+	merge := func() {
+		t.Helper()
+		if err := view.RightClick("theirs"); err != nil {
+			t.Fatal(err)
+		}
+		if err := view.ChooseMenuItem("upstream/main", "Merge into 'main'…"); err != nil {
+			t.Fatalf("%v: %v", err, view.Menu())
+		}
+		view.Frame()
+	}
+
+	// The dialog names the branch checked out here with the remote branch it
+	// tracks, so that a repository of several mains says which one it writes.
+	merge()
+	if !v.action.open || !view.HasText("Merge upstream/main into main (tracking origin/main)?") {
+		t.Fatalf("merge dialog %+v: %v", v.action, view.Texts())
+	}
+	if err := view.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+
+	// An untracked branch says it is local.
+	git(t, repo, "branch", "-q", "--unset-upstream")
+	v.Reload()
+	pump(func() bool { return ready() && v.tracking.Upstream == "" })
+	view.Advance(time.Second)
+	merge()
+	if !view.HasText("Merge upstream/main into main (local)?") {
+		t.Fatalf("untracked dialog: %v", view.Texts())
+	}
+	if err := view.Click("Cancel"); err != nil {
+		t.Fatal(err)
 	}
 }

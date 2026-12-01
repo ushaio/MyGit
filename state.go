@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -32,6 +33,23 @@ type sidebarState struct {
 	TerminalPresets map[string][]*terminalPreset `yaml:"terminalPresets,omitempty"`
 	// TerminalCommon are the general launch shortcuts shown in every repository.
 	TerminalCommon []*terminalPreset `yaml:"terminalCommon,omitempty"`
+	// TerminalImported records the one-time import of the Wails build's
+	// terminal shortcuts, so a deleted type or command is not brought back.
+	TerminalImported bool `yaml:"terminalImported,omitempty"`
+	// TerminalRowsOpen is each repository's terminal list in the sidebar,
+	// keyed by terminalKey, while the row's badge shows it expanded.
+	TerminalRowsOpen map[string]bool `yaml:"terminalRowsOpen,omitempty"`
+	// TerminalSessions are the terminals that were open when the app closed,
+	// so the next launch can offer to start them again in the same place.
+	TerminalSessions []*terminalSession `yaml:"terminalSessions,omitempty"`
+	// TerminalPage records that the terminal page, not the Git page, showed at
+	// close, so restoring the terminals also returns to it.
+	TerminalPage bool `yaml:"terminalPage,omitempty"`
+	// ProjectOrder is each sidebar list's own order, keyed by what the list
+	// shows: a group's ID, "pinned", "repos", or "platform:<host>". A list in
+	// it keeps the order the user dragged its projects into; a project it does
+	// not name follows in the alphabetical order.
+	ProjectOrder map[string][]string `yaml:"projectOrder,omitempty"`
 }
 
 const mainWindowStateKey = "main"
@@ -80,7 +98,7 @@ func (s *settings) restoreProjectSelection(onMain func(func())) {
 	path := s.state.SelectedProjects[globalRoot]
 	var selected, first *projectNode
 	// Without a saved selection, open the first project in sidebar order.
-	pinned, grouped, visible := sidebarProjects(s.projectTree, s.groupIDs())
+	pinned, grouped, visible := s.sidebarProjects(s.projectTree, s.groupIDs())
 	ordered := pinned
 	for _, group := range s.projectGroups() {
 		if group.ID != ungroupedID {
@@ -152,6 +170,23 @@ func saveYAML(path string, value any) error {
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, data)
+}
+
+// saveJSON writes value as JSON with the same private, atomic replacement as
+// saveYAML. It is for data only the app reads, such as the GitHub cache.
+func saveJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data)
+}
+
+// writeFileAtomic replaces path through a synced temporary file in its own
+// directory, so a crash leaves either the old file or the new one, never half
+// of either.
+func writeFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}

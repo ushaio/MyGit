@@ -63,7 +63,7 @@ func (v *View) openRebase(t refTarget) {
 // rebaseDialogView shows the rebase dialog and runs the rebase it confirms.
 func (v *View) rebaseDialogView(c *ui.Context) {
 	d := &v.rebase
-	args := map[string]any{"Name": d.target.name, "Current": v.checkedOutName()}
+	args := map[string]any{"Name": d.target.name, "Current": v.checkedOutLabel()}
 	title := v.textf("rebase_title", args)
 	components.Dialog(c, &d.open, components.DialogOptions{Label: title, Inset: v.dialogInset(c)}, func(panel ui.Element) {
 		t := c.Theme()

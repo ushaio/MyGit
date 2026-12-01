@@ -37,9 +37,10 @@ environment.
 - `worktrees*.go` — worktree listing and the shown worktree.
 - `repository_ui.go`, `launchers_ui.go`, `terminal_ui.go` — repository page,
   title bar, open-with launchers, and the built-in PTY terminal page. The title
-  bar's segmented control switches Git / 终端 / 工作流 pages.
+  bar's segmented control switches Git / 终端 pages.
 - `ai.go` — OpenAI-compatible client: model catalogue and commit-message writing.
-- `workflows_ui.go` — the Workflows page (GitHub Actions) on the native UI.
+- `workflows_ui.go` — the Workflows section (GitHub Actions) shown inside the Git
+  page: the refs pane's 工作流 entry opens it beside the refs.
 - `workflows/` — the Actions client: workflows, runs, jobs, step logs, manual
   dispatch inputs, token storage in the OS keyring (Gitee/GitCode read-only).
 - `gitview/` — the reusable Git view: refs pane, changes/staging/diff, commit

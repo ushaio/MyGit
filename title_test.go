@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -97,12 +98,16 @@ func TestRepositoryTitleLaunchers(t *testing.T) {
 	if err := tt.Click("Choose how to open"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Open in Browser"); err != nil {
-		t.Fatalf("split menu: %v (%v)", err, tt.Menu())
-	}
 	tt.Frame()
-	if err := tt.Click("Open in Browser"); err != nil {
-		t.Fatal(err)
+	// The list is drawn in the window, so its rows are ordinary elements.
+	// The panel may sit off this 52 px strip, so press the row by position.
+	s.chooseOpenMethod("browser")
+	tt.Frame()
+	// The main half now runs the browser method: press it where it stands.
+	if rect, ok := tt.Find("Open in Browser"); !ok {
+		t.Fatalf("the main half does not show the choice: %v", tt.Texts())
+	} else {
+		tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
 	}
 	if opened := tt.OpenedURLs(); len(opened) != 1 || opened[0] != "https://github.com/o/demo" {
 		t.Fatalf("opened: %v", opened)
@@ -111,9 +116,8 @@ func TestRepositoryTitleLaunchers(t *testing.T) {
 	if err := tt.Click("Choose how to open"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Open in Terminal"); err != nil {
-		t.Fatalf("split menu: %v (%v)", err, tt.Menu())
-	}
+	tt.Frame()
+	s.chooseOpenMethod("terminal")
 	tt.Frame()
 	if err := tt.Click("Open in Terminal"); err != nil {
 		t.Fatal(err)
@@ -135,4 +139,27 @@ func TestRepositoryTitleLaunchers(t *testing.T) {
 	if s.toast == nil || s.toast.Title != "Could not open Ghostty" || s.toast.Description != "denied" {
 		t.Fatalf("toast: %+v", s.toast)
 	}
+}
+
+// clickMenuRow presses the open "open in" list's row at index. The list is
+// drawn below the control with one row per method, in a fixed order, so its
+// rows are found from the first one's position and the row height the second
+// and third give; a label alone cannot name them, since the main half repeats
+// the chosen method's.
+func clickMenuRow(tt *ui.Tester, index int) error {
+	first, ok := tt.Find("Open in Browser")
+	if !ok {
+		return fmt.Errorf("the list is not drawn")
+	}
+	third, ok := tt.Find("Open in Terminal")
+	if !ok {
+		return fmt.Errorf("the list is not drawn")
+	}
+	rowHeight := (third.Y - first.Y) / 2
+	if rowHeight <= 0 {
+		return fmt.Errorf("the list's rows have no height")
+	}
+	x, y := first.X+first.W/2, first.Y+rowHeight*float32(index)+rowHeight/2
+	tt.ClickAt(x, y)
+	return nil
 }

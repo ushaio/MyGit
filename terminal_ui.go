@@ -19,13 +19,14 @@ type contentPage int
 const (
 	contentGit contentPage = iota
 	contentTerminal
-	contentWorkflows
 )
 
 // terminalPreset is a repository terminal's launch shortcut: the name on the
-// list, the command typed into its shell, and the working directory.
+// list, the shell it runs, the command typed into that shell, and the working
+// directory. Type is a terminalShell ID; empty runs the default shell.
 type terminalPreset struct {
 	Name    string `yaml:"name,omitempty"`
+	Type    string `yaml:"type,omitempty"`
 	Command string `yaml:"command,omitempty"`
 	Dir     string `yaml:"dir,omitempty"`
 }
@@ -34,10 +35,9 @@ type terminalPreset struct {
 // running while the Git page shows, so switching pages never interrupts its
 // programs, such as a development server or a coding agent.
 type terminalTab struct {
-	id       int
-	preset   terminalPreset
-	term     *terminal.Terminal
-	pristine bool // an untouched default shell, which a preset replaces
+	id     int
+	preset terminalPreset
+	term   *terminal.Terminal
 }
 
 // terminalDialog edits a launch shortcut, or makes one when its index is -1.
@@ -48,6 +48,7 @@ type terminalDialog struct {
 	key     string
 	index   int
 	name    string
+	shell   string
 	command string
 	dir     string
 }
@@ -72,7 +73,7 @@ func terminalKey(path string) string {
 }
 
 func sameTerminalPreset(a, b terminalPreset) bool {
-	return a.Name == b.Name && a.Command == b.Command && a.Dir == b.Dir
+	return a.Name == b.Name && a.Type == b.Type && a.Command == b.Command && a.Dir == b.Dir
 }
 
 // terminalPresets lists a repository's saved launch shortcuts.
@@ -132,19 +133,40 @@ func (s *settings) newTerminalTab(preset terminalPreset, dir string) *terminalTa
 		dir = preset.Dir
 	}
 	dir = filepath.Clean(dir)
+	// A shortcut saved on another machine may name a shell this one lacks, or
+	// none at all: the tab runs and shows the preferred shell here.
+	if !terminalShellAvailable(preset.Type) {
+		preset.Type = preferredTerminalShell()
+	}
 	s.terminalNextTabID++
-	tab := &terminalTab{id: s.terminalNextTabID, preset: preset, pristine: preset.Name == "" && preset.Command == ""}
+	tab := &terminalTab{id: s.terminalNextTabID, preset: preset}
 	onMain := s.repositoryDispatch()
-	term, err := terminal.New(terminal.Options{
+	opts := terminal.Options{
 		Dir: dir,
 		OnExit: func(int) {
 			onMain(func() { s.invalidate() })
 		},
-		OnKey: func(ui.Modifiers, ui.Key) bool {
-			tab.pristine = false
+		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
+			// Ctrl+W inside the terminal closes the tab it belongs to, as
+			// terminal apps do, instead of reaching the program.
+			if key == ui.KeyW && mods&ui.Ctrl != 0 && mods&(ui.Shift|ui.Alt|ui.Super) == 0 {
+				return s.closeTerminalByID(tab.id)
+			}
 			return false
 		},
-	})
+	}
+	if args := terminalShellArgs(preset.Type); len(args) > 0 {
+		opts.Command = append([]string{}, args...)
+		if preset.Type == "wsl" {
+			// Let the distribution translate the Windows directory itself.
+			opts.Command = append(opts.Command, "--cd", dir)
+		}
+	}
+	start := s.startTerminal
+	if start == nil {
+		start = terminal.New
+	}
+	term, err := start(opts)
 	if err != nil {
 		s.toast = &ui.Toast{Title: s.text("无法打开终端"), Description: err.Error(), Type: components.ToastError}
 		s.invalidate()
@@ -157,9 +179,7 @@ func (s *settings) newTerminalTab(preset terminalPreset, dir string) *terminalTa
 	return tab
 }
 
-// openTerminal shows the built-in terminal of dir, starting a default shell
-// the first time a repository has none.
-func (s *settings) openTerminal(dir string) {
+func (s *settings) createTerminal(dir string) {
 	if dir == "" {
 		dir = s.terminalDir()
 	}
@@ -168,21 +188,30 @@ func (s *settings) openTerminal(dir string) {
 	}
 	dir = filepath.Clean(dir)
 	key := terminalKey(dir)
-	s.ensureTerminalMaps()
-	if len(s.terminalTabs[key]) == 0 {
-		tab := s.newTerminalTab(terminalPreset{Dir: dir}, dir)
-		if tab == nil {
-			return
-		}
-		s.terminalTabs[key] = []*terminalTab{tab}
-		s.terminalActive[key] = 0
+	tab := s.newTerminalTab(terminalPreset{Type: preferredTerminalShell(), Dir: dir}, dir)
+	if tab == nil {
+		return
 	}
-	s.content = contentTerminal
-	s.invalidate()
+	s.addTerminalTab(key, tab)
+	s.showOpenTerminal(key, tab.id)
+	s.terminalReveal = tab.id
 }
 
-// openTerminalPreset shows a saved launch shortcut, replacing an untouched
-// default shell instead of opening another tab beside it.
+// openTerminal shows the repository's terminal page without creating a session.
+func (s *settings) openTerminal(dir string) {
+	if dir == "" {
+		dir = s.terminalDir()
+	}
+	if tab := s.activeTerminal(terminalKey(dir)); tab != nil {
+		s.showOpenTerminal(terminalKey(dir), tab.id)
+	} else {
+		s.gh.gridOpen, s.gh.browse = false, nil
+		s.content = contentTerminal
+		s.invalidate()
+	}
+}
+
+// openTerminalPreset opens a saved launch shortcut or selects its existing tab.
 func (s *settings) openTerminalPreset(key string, preset terminalPreset) {
 	dir := s.terminalDir()
 	if dir == "" {
@@ -190,24 +219,18 @@ func (s *settings) openTerminalPreset(key string, preset terminalPreset) {
 	}
 	s.ensureTerminalMaps()
 	tabs := s.terminalTabs[key]
-	for index, tab := range tabs {
+	for _, tab := range tabs {
 		if sameTerminalPreset(tab.preset, preset) {
-			s.terminalActive[key] = index
-			s.content = contentTerminal
-			s.invalidate()
+			s.showOpenTerminal(key, tab.id)
 			return
 		}
 	}
-	index := s.terminalActiveIndex(key)
-	if index >= 0 && tabs[index].pristine {
-		if tab := s.newTerminalTab(preset, dir); tab != nil {
-			s.replaceTerminalTab(key, index, tab)
-		}
-	} else if tab := s.newTerminalTab(preset, dir); tab != nil {
+	if tab := s.newTerminalTab(preset, dir); tab != nil {
 		s.addTerminalTab(key, tab)
 	}
-	s.content = contentTerminal
-	s.invalidate()
+	if tab := s.activeTerminal(key); tab != nil {
+		s.showOpenTerminal(key, tab.id)
+	}
 }
 
 // addTerminalTab appends an open terminal and makes it the shown one.
@@ -216,21 +239,6 @@ func (s *settings) addTerminalTab(key string, tab *terminalTab) {
 	tabs := append(s.terminalTabs[key], tab)
 	s.terminalTabs[key] = tabs
 	s.terminalActive[key] = len(tabs) - 1
-}
-
-// replaceTerminalTab swaps one open terminal for another in place, closing the
-// first, and keeps it the shown one.
-func (s *settings) replaceTerminalTab(key string, index int, tab *terminalTab) {
-	s.ensureTerminalMaps()
-	tabs := s.terminalTabs[key]
-	if index < 0 || index >= len(tabs) {
-		return
-	}
-	if old := tabs[index].term; old != nil {
-		_ = old.Close()
-	}
-	tabs[index] = tab
-	s.terminalActive[key] = index
 }
 
 // closeTerminalTab closes one terminal of a repository and forgets it. The
@@ -266,6 +274,20 @@ func (s *settings) closeTerminalTab(key string, index int) {
 		s.terminalActive[key] = active
 	}
 	s.invalidate()
+}
+
+// closeTerminalByID closes one open terminal wherever it lives, reporting
+// whether it was open. The tab's own key handler uses it for Ctrl+W.
+func (s *settings) closeTerminalByID(id int) bool {
+	for key, tabs := range s.terminalTabs {
+		for index, tab := range tabs {
+			if tab.id == id {
+				s.closeTerminalTab(key, index)
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // closeOtherTerminalTabs closes every tab of a repository but keep.
@@ -428,9 +450,14 @@ func (s *settings) chooseTerminalDirectory() {
 // openTerminalDialog edits the shortcut at index, or makes a new one when it
 // is -1.
 func (s *settings) openTerminalDialog(key string, index int) {
-	d := terminalDialog{open: true, key: key, index: index}
+	// A new shortcut starts as the preferred shell of this machine; there is
+	// no generic type, so the chooser always names a concrete one.
+	d := terminalDialog{open: true, key: key, index: index, shell: preferredTerminalShell()}
 	if presets := s.terminalPresets(key); index >= 0 && index < len(presets) {
-		d.name, d.command, d.dir = presets[index].Name, presets[index].Command, presets[index].Dir
+		d.name, d.shell, d.command, d.dir = presets[index].Name, presets[index].Type, presets[index].Command, presets[index].Dir
+		if d.shell == "" {
+			d.shell = preferredTerminalShell()
+		}
 		if d.dir == "" {
 			d.dir = s.terminalDir()
 		}
@@ -443,10 +470,13 @@ func (s *settings) openTerminalDialog(key string, index int) {
 
 // openCommonTerminalDialog edits a general shortcut, shown in every repository.
 func (s *settings) openCommonTerminalDialog(index int) {
-	d := terminalDialog{open: true, common: true, index: index}
+	d := terminalDialog{open: true, common: true, index: index, shell: preferredTerminalShell()}
 	if index >= 0 && index < len(s.state.TerminalCommon) {
 		preset := s.state.TerminalCommon[index]
-		d.name, d.command, d.dir = preset.Name, preset.Command, preset.Dir
+		d.name, d.shell, d.command, d.dir = preset.Name, preset.Type, preset.Command, preset.Dir
+		if d.shell == "" {
+			d.shell = preferredTerminalShell()
+		}
 	}
 	if d.dir == "" {
 		d.dir = s.terminalDir()
@@ -463,8 +493,15 @@ func (s *settings) submitTerminalDialog() (*terminalPreset, bool) {
 	if name == "" {
 		return nil, false
 	}
+	shell := strings.TrimSpace(d.shell)
+	if shell == "" || !terminalShellAvailable(shell) {
+		// A shortcut moved from another machine keeps working with the
+		// preferred shell here instead of failing to start.
+		shell = preferredTerminalShell()
+	}
 	preset := &terminalPreset{
 		Name:    name,
+		Type:    shell,
 		Command: strings.TrimSpace(d.command),
 		Dir:     strings.TrimSpace(d.dir),
 	}
@@ -535,27 +572,12 @@ func (s *settings) pageTabSwitch(c *ui.Context) {
 	switch s.content {
 	case contentTerminal:
 		selected = 1
-	case contentWorkflows:
-		selected = 2
 	}
-	tabs := components.Tabs(c, &selected, components.TabsSegmented, s.text("Git"), s.text("终端"), s.text("工作流"))
+	tabs := components.Tabs(c, &selected, components.TabsSegmented, s.text("Git"), s.text("终端"))
 	if tabs.List.Changed() {
 		switch selected {
 		case 1:
-			// A repository's first look at the terminal page starts a shell, so
-			// the page never opens empty.
-			dir := s.terminalDir()
-			if dir != "" {
-				key := terminalKey(dir)
-				if len(s.terminalTabsOf(key)) == 0 {
-					s.openTerminal(dir)
-					return
-				}
-			}
-			s.content = contentTerminal
-		case 2:
-			s.openWorkflows()
-			s.content = contentWorkflows
+			s.openTerminal(s.terminalDir())
 		default:
 			s.content = contentGit
 		}
@@ -572,15 +594,34 @@ func (s *settings) terminalPage(c *ui.Context) {
 	}
 	key := terminalKey(dir)
 	t := c.Theme()
-	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+	region := ui.Row(c).Bind(&s.terminalRegion).Grow(1).FillWidth().MinHeight(0)
+	if s.terminalSwitcherOpen {
+		region.OnShortcut(0, ui.KeyEscape, func() {
+			s.terminalSwitcherOpen = false
+			c.Invalidate()
+		})
+	}
+	region.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			s.terminalTabStrip(c, key)
 			if tab := s.activeTerminal(key); tab != nil {
-				terminal.View(c, tab.term).Fill().AutoFocus()
+				ui.Column(c).Key("terminal-view:" + strconv.Itoa(tab.id)).Fill().Children(func() {
+					view := terminal.View(c, tab.term).Fill().AutoFocus()
+					if s.terminalFocus == tab.id {
+						view.Focus()
+						s.terminalFocus = 0
+					}
+				})
 				return
 			}
-			ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			// A repository picked while this page showed may have no terminal
+			// yet: offer the shell instead of starting one unasked.
+			ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).
+				Gap(t.Space(1.5)).Children(func() {
 				components.Text(c, s.text("选择或新建终端")).TextColor(t.TextMuted)
+				if components.Button(c, s.text("新建终端"), components.ButtonSecondary).Clicked() {
+					s.createTerminal(dir)
+				}
 			})
 		})
 		ui.Box(c).Width(1).Shrink(0).FillHeight().Background(t.Border)
@@ -594,53 +635,73 @@ func (s *settings) terminalPage(c *ui.Context) {
 func (s *settings) terminalTabStrip(c *ui.Context, key string) {
 	s.ensureTerminalMaps()
 	tabs := s.terminalTabsOf(key)
-	if len(tabs) == 0 {
-		return
-	}
 	selected := s.terminalActiveIndex(key)
 	t := c.Theme()
 	buttons := make([]ui.Element, len(tabs))
 	offsets := make([]*ui.Point, len(tabs))
 	closed := false
 	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(t.Space(1)).Padding(t.Space(1), 0, t.Space(1), 0).Children(func() {
-		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(0.5)).Padding(t.Space(0.5)).Radius(t.Space(20)).Background(t.Surface).Children(func() {
-			for i, tab := range tabs {
-				i, tab := i, tab
-				offset := s.terminalDrag[tab.id]
-				if offset == nil {
-					offset = &ui.Point{}
-					s.terminalDrag[tab.id] = offset
-				}
-				offsets[i] = offset
-				variant := components.ButtonGhost
-				if i == selected {
-					variant = components.ButtonToolbar
-				}
-				button := components.Button(c, s.terminalName(tab.preset), variant)
-				button.Key(tab.id)
-				button.Draggable(offset, ui.DraggableOptions{Axis: ui.Horizontal})
-				if button.Clicked() && i != selected {
-					s.terminalActive[key] = i
-					c.Invalidate()
-				}
-				button.ContextMenu(func(m *ui.Menu) {
-					if m.Item(s.text("关闭")).Chosen() {
-						s.closeTerminalTab(key, i)
-					}
-					if m.Item(s.text("关闭其他")).Chosen() {
-						s.closeOtherTerminalTabs(key, i)
-					}
-					if m.Item(s.text("关闭右侧")).Chosen() {
-						s.closeTerminalTabsAfter(key, i)
-					}
-				})
-				buttons[i] = button
+		components.ScrollView(c, components.ScrollViewOptions{Axes: components.ScrollHorizontal}).Grow(1).MinWidth(0).Height(t.Space(10)).Children(func() {
+			if len(tabs) == 0 {
+				return
 			}
+			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(0.5)).Padding(t.Space(0.5)).Radius(t.Space(20)).Background(t.Surface).Children(func() {
+				for i, tab := range tabs {
+					i, tab := i, tab
+					offset := s.terminalDrag[tab.id]
+					if offset == nil {
+						offset = &ui.Point{}
+						s.terminalDrag[tab.id] = offset
+					}
+					offsets[i] = offset
+					variant := components.ButtonGhost
+					if i == selected {
+						variant = components.ButtonToolbar
+					}
+					button := components.Button(c.Key(tab.id), "", variant)
+					button.Label(s.terminalName(tab.preset)).Gap(t.Space(1.5)).AlignItems(ui.Center)
+					button.Children(func() {
+						iconColor := t.TextMuted
+						if i == selected {
+							iconColor = t.Text
+						}
+						s.terminalTypeGlyph(c, tab.preset.Type, 14, iconColor)
+						components.Text(c, s.terminalName(tab.preset)).FontSize(12).SingleLine()
+					})
+					button.Draggable(offset, ui.DraggableOptions{Axis: ui.Horizontal})
+					if s.terminalReveal == tab.id {
+						button.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollEnd})
+						s.terminalReveal = 0
+					}
+					if button.Clicked() {
+						s.showOpenTerminal(key, tab.id)
+						c.Invalidate()
+					}
+					button.ContextMenu(func(m *ui.Menu) {
+						if m.Item(s.text("关闭")).Chosen() {
+							s.closeTerminalTab(key, i)
+						}
+						if m.Item(s.text("关闭其他")).Chosen() {
+							s.closeOtherTerminalTabs(key, i)
+						}
+						if m.Item(s.text("关闭右侧")).Chosen() {
+							s.closeTerminalTabsAfter(key, i)
+						}
+					})
+					buttons[i] = button
+				}
+			})
 		})
-		ui.Box(c).Grow(1)
-		if components.IconButton(c, lucide.X(), s.text("关闭终端"), components.IconButtonCompact).Clicked() {
-			s.closeTerminalTab(key, selected)
-			closed = true
+		if components.IconButton(c, lucide.Plus(), s.text("新建终端页签"), components.IconButtonCompact).Shrink(0).Clicked() {
+			s.createTerminal(s.terminalDir())
+		}
+		// The strip's own close control asks twice as well, so a stray click
+		// never ends a running shell.
+		if active := s.activeTerminal(key); active != nil {
+			s.terminalCloseButton(c, active, func() {
+				s.closeTerminalTab(key, selected)
+				closed = true
+			})
 		}
 	})
 	if closed {
@@ -679,11 +740,20 @@ func (s *settings) terminalList(c *ui.Context, key string) {
 			s.terminalListEmpty(c, key)
 			return
 		}
+		// The project's shortcuts scroll; the general ones stay pinned to the
+		// bottom of the rail, as the Wails app showed them.
 		scroll := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().Grow(1).MinHeight(0)
 		scroll.Children(func() {
 			ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(1.5)).Children(func() {
-				s.terminalSection(c, key, s.text("通用"), common, true)
 				s.terminalSection(c, key, s.text("本项目"), project, false)
+			})
+		})
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border)
+		commonList := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().
+			Shrink(0).MaxHeight(t.Space(40))
+		commonList.Children(func() {
+			ui.Column(c).FillWidth().Shrink(0).Children(func() {
+				s.terminalSection(c, key, s.text("通用"), common, true)
 			})
 		})
 	})
@@ -736,9 +806,11 @@ func (s *settings) terminalPresetRow(c *ui.Context, key string, index int, prese
 		nameColor, iconColor = t.Accent, t.Accent
 	}
 	row.Children(func() {
-		components.Icon(c, lucide.SquareTerminal()).Size(16, 16).Shrink(0).TextColor(iconColor)
+		s.terminalTypeGlyph(c, preset.Type, 16, iconColor)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			components.Text(c, s.terminalName(preset)).FontSize(13).SingleLine().Ellipsis("…").TextColor(nameColor)
+			// The glyph already names the shell, so the second line carries only
+			// the command (or the working directory when there is none).
 			detail := preset.Command
 			if strings.TrimSpace(detail) == "" {
 				detail = filepath.Base(preset.Dir)
@@ -838,7 +910,41 @@ func (s *settings) terminalDialogView(c *ui.Context) {
 					})
 				})
 			}
+			// The type chooser leads the form: it decides which shell runs
+			// the command, and each shell carries its own real icon.
+			typeField := func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
+					components.Text(c, s.text("终端类型")).Width(t.Space(16)).Shrink(0).TextColor(t.TextMuted)
+					shell := d.shell
+					sel := components.Select(c, &shell)
+					sel.Trigger.Grow(1).Basis(0).MinWidth(0).Gap(t.Space(1.5)).AlignItems(ui.Center).
+						Label(s.text("终端类型")).Children(func() {
+						s.terminalTypeGlyph(c, shell, 16, t.TextMuted)
+						components.Text(c, s.terminalShellLabel(shell)).SingleLine().MinWidth(0).Ellipsis("…")
+					})
+					sel.Popup(func(panel ui.Element) {
+						for _, option := range terminalShellCatalog() {
+							option := option
+							item := sel.Item(option.ID)
+							item.Disabled(!option.Available).Gap(t.Space(1.5)).AlignItems(ui.Center).
+								Label(s.text(option.Label))
+							item.Children(func() {
+								s.terminalTypeGlyph(c, option.ID, 16, t.TextMuted)
+								components.Text(c, s.text(option.Label)).SingleLine().Grow(1).MinWidth(0)
+								if !option.Available {
+									components.Text(c, s.text("未安装")).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+								}
+							})
+						}
+					})
+					if sel.Trigger.Changed() {
+						d.shell = shell
+						c.Invalidate()
+					}
+				})
+			}
 			ui.Column(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
+				typeField()
 				field(s.text("名称"), &d.name, s.text("名称"), true)
 				field(s.text("启动命令"), &d.command, "npm run dev", false)
 				dirField(s.text("工作目录"), &d.dir)

@@ -18,10 +18,10 @@ func TestAISettingsRenders(t *testing.T) {
 	}
 }
 
-// TestWorkflowsPageRenders drives the Workflows page through a headless frame
-// with a configured account, one workflow, one run and its jobs, so a layout or
-// state bug fails here instead of in the window.
-func TestWorkflowsPageRenders(t *testing.T) {
+// TestWorkflowsSectionRenders drives the Workflows section through a headless
+// frame with a configured account, one workflow, one run and its jobs, so a
+// layout or state bug fails here instead of in the window.
+func TestWorkflowsSectionRenders(t *testing.T) {
 	s := &settings{systemLanguage: "en"}
 	s.overview.SelectedPath = "/repo"
 	s.flows = workflowsPanel{
@@ -39,7 +39,7 @@ func TestWorkflowsPageRenders(t *testing.T) {
 		logErr:     map[int64]string{},
 		logLoading: map[int64]bool{},
 	}
-	page := ui.NewTester(s.workflowsPage, 1280, 820)
+	page := ui.NewTester(s.workflowSection, 1280, 820)
 	if page == nil {
 		t.Fatal("no page")
 	}
@@ -57,5 +57,5 @@ func TestWorkflowsPageRenders(t *testing.T) {
 	s.flows.logs[100] = workflows.WorkflowJobLogs{Steps: []workflows.WorkflowStepLog{
 		{Number: 1, Content: "line one\nline two\n"},
 	}}
-	_ = ui.NewTester(s.workflowsPage, 1280, 820)
+	_ = ui.NewTester(s.workflowSection, 1280, 820)
 }

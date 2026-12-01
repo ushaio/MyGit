@@ -529,7 +529,7 @@ func (v *View) commitBox(c *ui.Context, p *filePane) {
 		// Amend and the AI action share the row above the message, leaving the
 		// commit actions their full width below it.
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-			components.Checkbox(c, &v.amend, v.text("amend_last_commit"))
+			components.Checkbox(c, &v.amend, v.text("amend_last_commit")).Disabled(v.Syncing() != "" || v.repo.head == "")
 			ui.Spacer(c)
 			if v.opts.AICommit != nil {
 				aiLabel := v.text("ai_generate")
@@ -537,7 +537,7 @@ func (v *View) commitBox(c *ui.Context, p *filePane) {
 				if busy {
 					aiLabel = v.text("ai_generating")
 				}
-				ai := components.Button(c, aiLabel, components.ButtonGhost).Shrink(0).Disabled(busy || staged == 0)
+				ai := components.Button(c, aiLabel, components.ButtonGhost).Shrink(0).Disabled(busy || staged == 0 || !v.CanStage())
 				if ai.Clicked() && !busy && staged > 0 {
 					v.generateAI()
 				}
@@ -562,12 +562,15 @@ func (v *View) commitBox(c *ui.Context, p *filePane) {
 		if v.amend {
 			label = v.text("commit_amend")
 		}
-		ui.Row(c).Gap(t.Space(1)).Children(func() {
+		if v.Syncing() == opCommit {
+			label = v.text("committing")
+		}
+		ui.Row(c).FillWidth().Wrap().Gap(t.Space(1)).Children(func() {
 			b := components.Button(c, label, components.ButtonPrimary).Grow(1).Disabled(!ready)
 			if b.Clicked() && ready {
 				v.commit(false)
 			}
-			push := components.Button(c, v.text("commit_and_push"), components.ButtonSecondary).Shrink(0).Disabled(!ready || v.tracking.Branch == "")
+			push := components.Button(c, v.text("commit_and_push"), components.ButtonSecondary).Grow(1).Disabled(!ready || v.tracking.Branch == "")
 			if push.Clicked() && ready && v.tracking.Branch != "" {
 				v.commit(true)
 			}
@@ -582,6 +585,7 @@ func (v *View) generateAI() {
 		return
 	}
 	path := v.path
+	original := v.messages[path]
 	if v.aiBusy == nil {
 		v.aiBusy = map[string]bool{}
 	}
@@ -599,9 +603,11 @@ func (v *View) generateAI() {
 			}
 			if err != nil {
 				v.toast = &ui.Toast{Title: v.text("ai_failed"), Description: err.Error(), Type: components.ToastError}
-			} else {
+			} else if v.messages[path] == original {
 				v.messages[path] = message
-				v.scheduleDraftSave()
+				v.saveDraftAt(path)
+			} else {
+				v.toast = &ui.Toast{Title: v.text("ai_draft_changed")}
 			}
 			v.invalidate()
 		})
@@ -625,7 +631,11 @@ func (v *View) headMessage() string {
 // the worktree's message, which a successful commit clears. push then sends
 // the branch to its upstream, or opens the push dialog when it has none.
 func (v *View) commit(push bool) {
+	if !v.CanSync() {
+		return
+	}
 	path, message, amend := v.path, v.messages[v.path], v.amend
+	pushOptions := v.commitPushOptions()
 	v.write(opCommit, v.text("commit_failed"), func(git Git, path string) error {
 		top, err := git.Top(path)
 		if err != nil {
@@ -636,25 +646,22 @@ func (v *View) commit(push bool) {
 		}
 		return git.Commit(top, message)
 	}, func() {
-		v.amend = false
+		if v.path == path {
+			v.amend = false
+		}
 		if v.messages[path] == message {
 			delete(v.messages, path)
 		}
-		v.saveDraft()
+		v.saveDraftAt(path)
 		if push {
-			v.pushAfterCommit()
+			v.pushAfterCommit(path, pushOptions)
 		}
 	})
 }
 
-// pushAfterCommit sends the checked out branch to its upstream, or to the
-// default remote when it has none, and opens the push dialog when there is
-// no remote to send it to.
-func (v *View) pushAfterCommit() {
+// commitPushOptions captures the destination before the user can switch views.
+func (v *View) commitPushOptions() PushOptions {
 	branch := v.tracking.Branch
-	if branch == "" {
-		return
-	}
 	remote, to := "", branch
 	if name := refRemote(v.repo.github, v.tracking.Upstream); name != "" {
 		remote, to = name, strings.TrimPrefix(v.tracking.Upstream, name+"/")
@@ -664,12 +671,22 @@ func (v *View) pushAfterCommit() {
 	if remote == "" {
 		remote = v.defaultRemote()
 	}
-	if remote == "" {
-		v.OpenPush()
+	return PushOptions{Branch: branch, Remote: remote, To: to, Tags: v.state.PushTags}
+}
+
+func (v *View) pushAfterCommit(path string, options PushOptions) {
+	if options.Branch == "" {
 		return
 	}
-	o := PushOptions{Branch: branch, Remote: remote, To: to, Tags: v.state.PushTags}
-	v.Run(OpPush, v.text("push_failed"), func(git Git, path string) error { return git.PushBranch(path, o) })
+	if options.Remote == "" {
+		if v.path == path {
+			v.OpenPush()
+		} else {
+			v.toast = &ui.Toast{Title: v.text("commit_push_pending"), Description: path}
+		}
+		return
+	}
+	v.writePath(path, OpPush, v.text("push_failed"), func(git Git, path string) error { return git.PushBranch(path, options) }, nil)
 }
 
 // defaultRemote names the remote Commit and Push falls back to: origin,

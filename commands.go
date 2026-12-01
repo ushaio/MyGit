@@ -28,7 +28,7 @@ type commandState struct {
 }
 
 func (s *settings) openCommands() {
-	if s.open || s.choosingDirectory {
+	if s.open || s.choosingDirectory || s.projectImport != nil {
 		return
 	}
 	s.commands.palette.Query = ""
@@ -63,7 +63,7 @@ func (s *settings) commandItems() []command.Item {
 		{ID: "settings", Title: s.text("设置"), Group: s.text("设置"), Icon: lucide.Settings(), Keywords: []string{"设置", "settings", "preferences"}},
 		{ID: "settings/theme", Title: s.text("主题"), Group: s.text("设置"), Icon: lucide.Palette(), Keywords: []string{"主题", "外观", "theme", "appearance", "light", "dark"}},
 		{ID: "settings/language", Title: s.text("语言"), Group: s.text("设置"), Icon: lucide.Settings(), Keywords: []string{"语言", "language", "English", "中文"}},
-		{ID: "projects/add", Title: s.text("添加文件夹…"), Group: s.text("项目"), Icon: lucide.FolderPlus(), Keywords: []string{"添加", "文件夹", "目录", "add", "folder", "directory", "project"}},
+		{ID: "projects/add", Title: s.text("导入本地项目…"), Group: s.text("项目"), Icon: lucide.FolderPlus(), Keywords: []string{"导入", "添加", "文件夹", "目录", "import", "add", "folder", "directory", "project"}},
 		{ID: "projects/add-project", Title: s.text("添加项目…"), Group: s.text("项目"), Icon: lucide.GitFork(), Keywords: []string{"添加", "项目", "克隆", "clone", "git", "add", "project"}},
 	}
 	if s.hasRemovedProjects() {

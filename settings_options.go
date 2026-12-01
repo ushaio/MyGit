@@ -65,6 +65,24 @@ func (s *settings) categories() []components.SettingsCategory {
 					c.Invalidate()
 				}
 			}}}},
+			// The confirm sheet's "remember my choice" turns this off; it is
+			// here so a user who turned it off can turn it back on.
+			{ID: "quitconfirm", Items: []components.SettingsItem{{ID: "quitconfirm", Title: s.text("退出前确认"),
+				Description: s.text("关闭窗口时先询问一次，避免误关正在运行的终端。"),
+				Keywords:    []string{"quit", "exit", "confirm", "close", "退出", "确认", "关闭"},
+				Build: func(c *ui.Context) {
+					// The row's own title names the switch, so the switch keeps
+					// only its accessible label.
+					// Switch reports a change on the track it builds, not on
+					// the row it returns, so the value it writes is compared
+					// instead.
+					enabled := s.quitConfirmEnabled()
+					components.Switch(c, &enabled, s.text("退出前确认"), components.SwitchOptions{HideLabel: true})
+					if enabled != s.quitConfirmEnabled() {
+						s.setQuitConfirm(enabled)
+						c.Invalidate()
+					}
+				}}}},
 		}},
 		{ID: "tools", Title: s.text("工具"), Section: s.text("应用"), Icon: lucide.Wrench(), Groups: []components.SettingsGroup{{ID: "launchers", Items: []components.SettingsItem{
 			{ID: "terminal", Title: s.text("终端"), Keywords: []string{"terminal", "shell", "console", "命令行"}, Build: func(c *ui.Context) {
@@ -141,6 +159,8 @@ func (s *settings) categories() []components.SettingsCategory {
 				}
 			}},
 		}}}},
+		s.githubSettingsCategory(),
+		s.aboutCategory(),
 	}
 }
 

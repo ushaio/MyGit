@@ -17,16 +17,43 @@ import (
 	"mygit/kit/sidebar"
 )
 
-// reposID is the reserved ID of the Repositories section. It lists every
-// repository of the added folders, so it is neither dragged nor renamed.
+// reposID is the reserved ID of the Repositories section.
 const reposID = "repos"
 
 func (s *settings) scanProjects() {
 	s.startProjectScan(mygo.RunOnMain)
 }
 
-// startProjectScan rescans every added folder. Each folder keeps its own
-// cached tree, so a slow or missing volume does not hold back the others.
+const rescanQuietly = 30 * time.Second
+
+// rescanOnFocus refreshes imported projects when the window regains focus.
+func (s *settings) rescanOnFocus() {
+	if len(s.roots()) == 0 || s.scanning {
+		return
+	}
+	if time.Since(s.lastFocusScan) < rescanQuietly {
+		return
+	}
+	s.lastFocusScan = time.Now()
+	s.scanProjects()
+}
+
+// rescan is the user's request to refresh imported projects.
+func (s *settings) rescan() {
+	if len(s.roots()) == 0 {
+		s.toast = &ui.Toast{
+			ID: "rescan-empty", Title: s.text("还没有导入项目"),
+			Description: s.text("先用工具栏的 + 导入 Git 项目。"), Type: components.ToastInfo,
+		}
+		s.invalidate()
+		return
+	}
+	s.toast = &ui.Toast{ID: "rescan", Title: s.text("正在重新扫描…"), Type: components.ToastInfo}
+	s.scanProjects()
+	s.invalidate()
+}
+
+// startProjectScan refreshes each imported path independently.
 func (s *settings) startProjectScan(onMain func(func())) {
 	if s.scanCancel != nil {
 		s.scanCancel()
@@ -48,6 +75,7 @@ func (s *settings) startProjectScan(onMain func(func())) {
 	if len(roots) == 0 {
 		s.scanning = false
 		s.restoreProjectSelection(onMain)
+		s.offerTerminalRestore()
 		s.invalidate()
 		return
 	}
@@ -106,6 +134,9 @@ func (s *settings) startProjectScan(onMain func(func())) {
 						s.selectProject(target, onMain)
 					}
 				}
+				// The scan has named the repositories, so the last close's
+				// terminals can be offered now.
+				s.offerTerminalRestore()
 				s.saveSidebarState()
 				if s.window != nil {
 					s.window.Invalidate()
@@ -144,8 +175,11 @@ func (s *settings) worktreeSidebar(c *ui.Context) {
 		active := s.activePlatform(platforms)
 		scroll := components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().Grow(1).MinHeight(0)
 		scroll.ContextMenu(func(m *ui.Menu) {
-			if m.Item(s.text("添加文件夹…")).Chosen() {
+			if m.Item(s.text("导入本地项目…")).Chosen() {
 				s.addFolder()
+			}
+			if m.Item(s.text("重新扫描")).Chosen() {
+				s.rescan()
 			}
 		})
 		scroll.Children(func() {
@@ -155,32 +189,54 @@ func (s *settings) worktreeSidebar(c *ui.Context) {
 						components.Text(c, problem).FontSize(12).Wrap().FillWidth().TextColor(t.TextMuted).Padding(t.Space(1), t.Space(2)+t.Space(0.5))
 					}
 				}
+				query := strings.ToLower(strings.TrimSpace(s.sidebarQuery))
 				if active != "" {
-					for _, node := range s.platformProjects(active) {
-						s.projectRow(c, node, 0, nil)
+					// The GitHub tab is not only a filter over local projects: it
+					// reads the account's repositories and merges the clones.
+					if active == "github" {
+						s.githubSection(c)
+						return
+					}
+					for _, node := range filterProjectNodes(s.platformProjects(active), query) {
+						s.projectRow(c, node, 0, nil, platformOrderKey(active))
 					}
 					return
 				}
-				pinned, grouped, visible := sidebarProjects(s.projectTree, s.groupIDs())
-				s.projectGroup(c, "", s.text("置顶"), &s.state.PinnedOpen, len(pinned), func() {
-					for _, node := range pinned {
-						s.projectRow(c, node, 0, nil)
+				pinned, grouped, visible := s.sidebarProjects(s.projectTree, s.groupIDs())
+				repos := s.allProjects(s.projectTree)
+				if query != "" {
+					pinned = filterProjectNodes(pinned, query)
+					repos = filterProjectNodes(repos, query)
+					for id, nodes := range grouped {
+						grouped[id] = filterProjectNodes(nodes, query)
 					}
-				})
+					visible = filterTreeVisible(s.projectTree, query)
+				}
+				if query == "" || len(pinned) > 0 {
+					s.projectGroup(c, "", s.text("置顶"), &s.state.PinnedOpen, len(pinned), func() {
+						for _, node := range pinned {
+							s.projectRow(c, node, 0, nil, "pinned")
+						}
+					})
+				}
 				// Every repository of the added folders, flat, beside the folder
 				// tree: pinning or grouping a project moves it out of the tree,
 				// but it stays listed here.
-				repos := allProjects(s.projectTree)
-				s.projectGroup(c, reposID, s.text("仓库"), &s.state.ReposOpen, len(repos), func() {
-					for _, node := range repos {
-						s.projectRow(c, node, 0, nil)
-					}
-				})
+				if query == "" || len(repos) > 0 {
+					s.projectGroup(c, reposID, s.text("仓库"), &s.state.ReposOpen, len(repos), func() {
+						for _, node := range repos {
+							s.projectRow(c, node, 0, nil, reposID)
+						}
+					})
+				}
 				for _, group := range s.projectGroups() {
 					if group.ID != ungroupedID {
+						if query != "" && len(grouped[group.ID]) == 0 {
+							continue
+						}
 						s.projectGroup(c, group.ID, group.Name, &group.Open, len(grouped[group.ID]), func() {
 							for _, node := range grouped[group.ID] {
-								s.projectRow(c, node, 0, nil)
+								s.projectRow(c, node, 0, nil, group.ID)
 							}
 						})
 						continue
@@ -191,6 +247,9 @@ func (s *settings) worktreeSidebar(c *ui.Context) {
 							ungrouped++
 						}
 					}
+					if query != "" && ungrouped == 0 {
+						continue
+					}
 					s.projectGroup(c, ungroupedID, s.text("未分组项目"), &s.state.OtherOpen, ungrouped, func() {
 						if s.projectTree == nil {
 							return
@@ -200,13 +259,60 @@ func (s *settings) worktreeSidebar(c *ui.Context) {
 						// it is pinned, grouped or removed. Hiding such a row made
 						// the sidebar look empty while the folder was still listed.
 						for _, child := range s.projectTree.Children {
-							s.projectRow(c, child, 0, visible)
+							if query == "" || visible[child] {
+								s.projectRow(c, child, 0, visible, "")
+							}
 						}
 					})
 				}
 			})
 		})
+		// The search box stays pinned below the list, above the sidebar toolbar,
+		// so scrolling never hides it; it narrows whichever tab is shown.
+		s.sidebarSearchBar(c)
 	})
+}
+
+// filterProjectNodes keeps the projects whose folder name contains query, which
+// is already lower case.
+func filterProjectNodes(nodes []*projectNode, query string) []*projectNode {
+	if query == "" {
+		return nodes
+	}
+	kept := make([]*projectNode, 0, len(nodes))
+	for _, node := range nodes {
+		if strings.Contains(strings.ToLower(projectName(node.Path)), query) ||
+			strings.Contains(strings.ToLower(filepath.Base(node.Path)), query) {
+			kept = append(kept, node)
+		}
+	}
+	return kept
+}
+
+// filterTreeVisible marks the projects matching query and the folders leading to
+// them, for the folder tree the sidebar renders under 未分组项目.
+func filterTreeVisible(node *projectNode, query string) map[*projectNode]bool {
+	visible := make(map[*projectNode]bool)
+	var visit func(*projectNode) bool
+	visit = func(node *projectNode) bool {
+		if node == nil {
+			return false
+		}
+		if node.Repository {
+			if !node.Removed && strings.Contains(strings.ToLower(projectName(node.Path)), query) {
+				visible[node] = true
+			}
+			return visible[node]
+		}
+		for _, child := range node.Children {
+			if visit(child) {
+				visible[node] = true
+			}
+		}
+		return visible[node]
+	}
+	visit(node)
+	return visible
 }
 
 func (s *settings) scanProblemText() string {
@@ -245,6 +351,8 @@ func (s *settings) projectGroup(c *ui.Context, id, label string, expanded **bool
 		var options components.CollapsibleOptions
 		// Every group's disclosure arrow sits on the left, before its label.
 		options.ArrowPosition = components.ArrowLeft
+		// The heading stays at the top of the sidebar while its section scrolls.
+		options.Sticky = true
 		if count > 0 {
 			// The trigger's vertical padding centers the count on the label.
 			options.Trailing = func() {
@@ -276,10 +384,22 @@ func (s *settings) projectGroup(c *ui.Context, id, label string, expanded **bool
 	})
 }
 
+// projectDrag is the value a sidebar project row drags to reorder its list.
+// order names that list, so a drop only accepts a project from the list the
+// pointer is in.
+type projectDrag struct {
+	path  string
+	order string
+}
+
 // projectRow shows a repository led by the icon it chose or the mark of its
 // host, or a folder led by a folder icon; a folder's children follow, indented,
 // while it is open. Clicking a folder, Right and Left open and close it.
-func (s *settings) projectRow(c *ui.Context, node *projectNode, depth int, visible map[*projectNode]bool) {
+//
+// order names the sidebar list the row belongs to, such as a group's ID, so a
+// project dragged onto another reorders that list; empty leaves the row
+// undraggable, as inside a folder's own tree.
+func (s *settings) projectRow(c *ui.Context, node *projectNode, depth int, visible map[*projectNode]bool, order string) {
 	label := filepath.Base(node.Path)
 	if node.Root {
 		label = projectName(node.Path)
@@ -290,9 +410,20 @@ func (s *settings) projectRow(c *ui.Context, node *projectNode, depth int, visib
 	// A folder row can expand; a folder that is itself a repository stays a
 	// selectable project row, so adding a single repository works.
 	folder := !node.Repository && (node.Root || len(node.Children) > 0)
-	ui.Column(c).Key(node.Path).FillWidth().Shrink(0).Children(func() {
+	// A repository with running terminals carries a badge on its right: the
+	// count and a disclosure arrow, which together open its terminal list.
+	key := terminalKey(node.Path)
+	openTerminals := 0
+	if node.Repository {
+		openTerminals = len(s.terminalTabsOf(key))
+	}
+	// Only a repository inside a sidebar list can be reordered by dragging;
+	// a folder's own children keep the file system's order.
+	draggable := node.Repository && order != "" && !node.Missing
+	bucket := ui.Column(c).Key(node.Path).FillWidth().Shrink(0)
+	bucket.Children(func() {
 		t := c.Theme()
-		row := components.SidebarItemWithLeading(c, label, s.selectedProject == node, func(c *ui.Context, size float32) {
+		leading := func(c *ui.Context, size float32) {
 			switch {
 			case node.Repository:
 				switch {
@@ -315,9 +446,37 @@ func (s *settings) projectRow(c *ui.Context, node *projectNode, depth int, visib
 			default:
 				components.Icon(c, lucide.Folder).Size(size, size).Shrink(0).TextColor(t.TextMuted)
 			}
-		})
+		}
+		var row ui.Element
+		if openTerminals > 0 {
+			row = components.SidebarItemWithSlots(c, label, s.selectedProject == node && !s.showingGitHub(), leading, func(c *ui.Context, _ float32) {
+				s.projectTerminalBadge(c, node, key, openTerminals)
+			})
+		} else {
+			row = components.SidebarItemWithLeading(c, label, s.selectedProject == node && !s.showingGitHub(), leading)
+		}
 		if depth > 0 {
 			row.Padding(t.Space(1.75), t.Space(2), t.Space(1.75), t.Space(2)+t.Space(4)*float32(depth))
+		}
+		if draggable {
+			row.Drag(projectDrag{path: node.Path, order: order})
+			// The row itself takes the drop: a container drawn around it is
+			// not what the pointer is over, so it would never receive it.
+			if dragged, ok := ui.DragOver[projectDrag](row); ok && dragged.path != node.Path && dragged.order == order {
+				row.Background(t.Accent.Alpha(.12))
+			}
+			if dropped, ok := ui.Drop[projectDrag](row); ok && dropped.order == order {
+				// Which half of the row the pointer let go over picks the
+				// slot: above its middle the project goes before this one,
+				// below it after.
+				after := false
+				if y, _, over := row.PointerPosition(); over {
+					if bounds := row.LayoutBounds(); bounds.H > 0 {
+						after = y > bounds.Y+bounds.H/2
+					}
+				}
+				s.moveProjectIn(order, dropped.path, node.Path, after)
+			}
 		}
 		if folder {
 			row.Expanded(node.Open).
@@ -335,13 +494,20 @@ func (s *settings) projectRow(c *ui.Context, node *projectNode, depth int, visib
 			}
 			if node.Root {
 				m.Separator()
-				if m.Item(s.text("添加文件夹…")).Chosen() {
+				if m.Item(s.text("导入本地项目…")).Chosen() {
 					s.addFolder()
+				}
+				if m.Item(s.text("重新扫描")).Chosen() {
+					s.rescan()
 				}
 				if hasRemovedIn(node) && m.Item(s.text("恢复已移除的项目")).Chosen() {
 					s.restoreRemovedIn(node)
 				}
-				if m.Item(s.text("移除文件夹")).Chosen() {
+				removeLabel := "移除文件夹"
+				if node.Repository {
+					removeLabel = "移除项目"
+				}
+				if m.Item(s.text(removeLabel)).Chosen() {
 					s.removeFolder(node.Path)
 				}
 			}
@@ -377,11 +543,17 @@ func (s *settings) projectRow(c *ui.Context, node *projectNode, depth int, visib
 				}
 			}
 		})
+		// A repository with running terminals lists them under its row while
+		// the badge's arrow is expanded; saved shortcuts that are not running
+		// stay out of the tree.
+		if openTerminals > 0 && !node.Missing {
+			s.projectTerminalRows(c, node, depth+1)
+		}
 	})
 	if folder && node.Open {
 		for _, child := range node.Children {
 			if visible[child] {
-				s.projectRow(c, child, depth+1, visible)
+				s.projectRow(c, child, depth+1, visible, "")
 			}
 		}
 	}
@@ -489,7 +661,8 @@ func (s *settings) hasRemovedProjects() bool {
 
 // Derive display groups without moving cached nodes or changing expansion
 // state. Pinning wins over a group; projects of unknown groups are ungrouped.
-func sidebarProjects(root *projectNode, groups map[string]bool) (pinned []*projectNode, grouped map[string][]*projectNode, visible map[*projectNode]bool) {
+// Each list follows the order the user dragged its projects into.
+func (s *settings) sidebarProjects(root *projectNode, groups map[string]bool) (pinned []*projectNode, grouped map[string][]*projectNode, visible map[*projectNode]bool) {
 	grouped = make(map[string][]*projectNode)
 	visible = make(map[*projectNode]bool)
 	var visit func(*projectNode) bool
@@ -517,27 +690,28 @@ func sidebarProjects(root *projectNode, groups map[string]bool) (pinned []*proje
 		return visible[node]
 	}
 	visit(root)
-	sortProjects(pinned)
-	for _, nodes := range grouped {
-		sortProjects(nodes)
+	s.sortProjectsIn("pinned", pinned)
+	for id, nodes := range grouped {
+		s.sortProjectsIn(id, nodes)
 	}
 	return pinned, grouped, visible
 }
 
 // allProjects lists every repository of the tree, sorted like a flat group.
 // Removed projects stay hidden, as everywhere else.
-func allProjects(root *projectNode) []*projectNode {
+func (s *settings) allProjects(root *projectNode) []*projectNode {
 	var repos []*projectNode
 	walkProjects(root, func(node *projectNode) {
 		if node.Repository && !node.Removed {
 			repos = append(repos, node)
 		}
 	})
-	sortProjects(repos)
+	s.sortProjectsIn(reposID, repos)
 	return repos
 }
 
 // sortProjects orders flat groups by name case-insensitively, then by path.
+// Tests and callers without a sidebar use this default order.
 func sortProjects(nodes []*projectNode) {
 	sort.Slice(nodes, func(i, j int) bool {
 		left := strings.ToLower(filepath.Base(nodes[i].Path))
@@ -547,6 +721,107 @@ func sortProjects(nodes []*projectNode) {
 		}
 		return left < right
 	})
+}
+
+// sortProjectsIn orders a sidebar list: the projects the user dragged into
+// place keep exactly that order, and any the list does not name follow
+// alphabetically, so a newly scanned project never displaces a chosen one.
+func (s *settings) sortProjectsIn(key string, nodes []*projectNode) {
+	if len(nodes) < 2 {
+		return
+	}
+	order := s.state.ProjectOrder[key]
+	if len(order) == 0 {
+		sortProjects(nodes)
+		return
+	}
+	rank := make(map[string]int, len(order))
+	for index, path := range order {
+		if _, seen := rank[path]; !seen {
+			rank[path] = index
+		}
+	}
+	sort.SliceStable(nodes, func(i, j int) bool {
+		left, leftKnown := rank[nodes[i].Path]
+		right, rightKnown := rank[nodes[j].Path]
+		switch {
+		case leftKnown && rightKnown:
+			return left < right
+		case leftKnown != rightKnown:
+			return leftKnown
+		}
+		// Both are new: they keep the default order among themselves.
+		a := strings.ToLower(filepath.Base(nodes[i].Path))
+		b := strings.ToLower(filepath.Base(nodes[j].Path))
+		if a == b {
+			return nodes[i].Path < nodes[j].Path
+		}
+		return a < b
+	})
+}
+
+// moveProjectIn places project from where it is in list key just before or
+// after the project at, which the drop landed on, and records that order.
+func (s *settings) moveProjectIn(key, from, at string, after bool) {
+	if from == at || from == "" || at == "" {
+		return
+	}
+	// The list as the user sees it, dragged order included, so a move is
+	// relative to what the pointer was over rather than the raw tree. A list
+	// without a dragged order yet starts from the one it currently shows.
+	list := s.projectsIn(key)
+	fromIndex, atIndex := -1, -1
+	for index, path := range list {
+		switch path {
+		case from:
+			fromIndex = index
+		case at:
+			atIndex = index
+		}
+	}
+	if fromIndex < 0 || atIndex < 0 {
+		return
+	}
+	moved := list[fromIndex]
+	kept := append(append([]string{}, list[:fromIndex]...), list[fromIndex+1:]...)
+	// The target's index shifts when the moved project was above it.
+	to := atIndex
+	if fromIndex < atIndex {
+		to--
+	}
+	if after {
+		to++
+	}
+	to = max(0, min(to, len(kept)))
+	order := append(kept[:to], append([]string{moved}, kept[to:]...)...)
+	if s.state.ProjectOrder == nil {
+		s.state.ProjectOrder = make(map[string][]string)
+	}
+	s.state.ProjectOrder[key] = order
+	s.saveSidebarState()
+	s.invalidate()
+}
+
+// projectsIn returns the paths of a sidebar list in the order it shows them,
+// so a drag can be expressed relative to what the user sees.
+func (s *settings) projectsIn(key string) []string {
+	var nodes []*projectNode
+	switch {
+	case key == "pinned":
+		nodes, _, _ = s.sidebarProjects(s.projectTree, s.groupIDs())
+	case key == "repos":
+		nodes = s.allProjects(s.projectTree)
+	case strings.HasPrefix(key, "platform:"):
+		nodes = s.platformProjects(strings.TrimPrefix(key, "platform:"))
+	default:
+		_, grouped, _ := s.sidebarProjects(s.projectTree, s.groupIDs())
+		nodes = grouped[key]
+	}
+	paths := make([]string, len(nodes))
+	for index, node := range nodes {
+		paths[index] = node.Path
+	}
+	return paths
 }
 
 // --- platform tabs ---------------------------------------------------
@@ -579,6 +854,11 @@ func (s *settings) usedPlatforms() []string {
 			}
 		}
 	})
+	// GitHub gets a tab even before a project points there, so the account's
+	// repositories can be browsed and cloned.
+	if s.githubTabAvailable() {
+		used["github"] = true
+	}
 	out := make([]string, 0, len(used))
 	for _, source := range knownSources {
 		if used[source] {
@@ -599,10 +879,11 @@ func (s *settings) activePlatform(platforms []string) string {
 	return ""
 }
 
-// platformProjects lists every project reachable on a platform, flat.
+// platformProjects lists every project reachable on a platform, flat, in the
+// order the user dragged its tab's projects into.
 func (s *settings) platformProjects(platform string) []*projectNode {
 	var out []*projectNode
-	for _, node := range allProjects(s.projectTree) {
+	for _, node := range s.allProjects(s.projectTree) {
 		for _, source := range projectSources(node) {
 			if source == platform {
 				out = append(out, node)
@@ -610,9 +891,12 @@ func (s *settings) platformProjects(platform string) []*projectNode {
 			}
 		}
 	}
-	sortProjects(out)
+	s.sortProjectsIn(platformOrderKey(platform), out)
 	return out
 }
+
+// platformOrderKey names a platform tab's own project order.
+func platformOrderKey(platform string) string { return "platform:" + platform }
 
 // platformTabBar filters the sidebar by code host; only hosts in use get a tab.
 func (s *settings) platformTabBar(c *ui.Context, platforms []string) {

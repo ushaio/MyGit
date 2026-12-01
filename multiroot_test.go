@@ -1,7 +1,7 @@
 package main
 
 import (
-	"os"
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,10 +91,10 @@ func TestRepositoryFolderIsSelectable(t *testing.T) {
 		hasRemoveFolder = hasRemoveFolder || item == "Remove Folder"
 		hasRemoveProject = hasRemoveProject || item == "Remove Project"
 	}
-	if !hasRemoveFolder || hasRemoveProject {
+	if hasRemoveFolder || !hasRemoveProject {
 		t.Fatalf("repository folder menu: %q", menu)
 	}
-	if err := view.ChooseMenuItem("Remove Folder"); err != nil {
+	if err := view.ChooseMenuItem("Remove Project"); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.roots()) != 0 {
@@ -102,25 +102,22 @@ func TestRepositoryFolderIsSelectable(t *testing.T) {
 	}
 }
 
-// A folder that overlaps a listed one is refused with a message naming the
-// folder that already covers it, instead of a bare "already in the sidebar".
-func TestOverlappingFolderIsExplained(t *testing.T) {
+func TestNestedRepositoryPathsCanBeAddedIndependently(t *testing.T) {
 	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	inner := filepath.Join(parent, "inner")
-	if err := os.MkdirAll(inner, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testGit(t, "init", parent)
+	testGit(t, "init", inner)
 	config := filepath.Join(t.TempDir(), "config.yaml")
 
 	s := &settings{path: config, systemLanguage: "en-US", values: preferences{Roots: []string{parent}}}
-	if s.addRoot(inner) {
-		t.Fatal("a folder inside a listed folder was accepted")
+	if !s.addRoot(inner) {
+		t.Fatalf("a folder inside a listed folder was refused: %+v", s.toast)
 	}
-	if s.toast == nil || !strings.Contains(s.toast.Title, projectName(parent)) {
-		t.Fatalf("nested folder toast: %+v", s.toast)
+	if !equalPaths(s.roots(), []string{parent, inner}) {
+		t.Fatalf("nested repository was not added: %v", s.roots())
 	}
 
 	// Adding a shortcut to the same folder reports the exact path that matched.
@@ -128,17 +125,108 @@ func TestOverlappingFolderIsExplained(t *testing.T) {
 	if dup.addRoot(parent) {
 		t.Fatal("the same folder was accepted twice")
 	}
-	if dup.toast == nil || dup.toast.Description != parent {
+	if dup.toast == nil || len(dup.roots()) != 1 {
 		t.Fatalf("duplicate folder toast: %+v", dup.toast)
 	}
 
-	// The reverse overlap names the listed folder the new parent would swallow.
 	outer := &settings{path: config, systemLanguage: "en-US", values: preferences{Roots: []string{inner}}}
-	if outer.addRoot(parent) {
-		t.Fatal("a parent of a listed folder was accepted")
+	if !outer.addRoot(parent) {
+		t.Fatal("the parent repository was refused")
 	}
-	if outer.toast == nil || !strings.Contains(outer.toast.Title, projectName(inner)) {
-		t.Fatalf("parent folder toast: %+v", outer.toast)
+	if !equalPaths(outer.roots(), []string{inner, parent}) {
+		t.Fatalf("parent repository replaced the nested repository: %v", outer.roots())
+	}
+}
+
+func TestClonedRepositoryIsAddedByItsOwnPath(t *testing.T) {
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &settings{
+		path:           filepath.Join(t.TempDir(), "config.yaml"),
+		statePath:      filepath.Join(t.TempDir(), "state.yaml"),
+		systemLanguage: "en-US",
+	}
+	finishScan(t, s)
+	if len(s.allProjects(s.projectTree)) != 0 {
+		t.Fatalf("empty folder listed projects: %+v", s.allProjects(s.projectTree))
+	}
+
+	cloned := filepath.Join(parent, "cloned-repo")
+	testGit(t, "init", cloned)
+
+	s.pendingSelectPath = cloned
+	if !s.addRoot(cloned) {
+		t.Fatalf("adding a cloned repository was refused: %+v", s.toast)
+	}
+	if s.pendingSelectPath != cloned {
+		t.Fatalf("the cloned path is not revealed: %q", s.pendingSelectPath)
+	}
+	if !equalPaths(s.roots(), []string{cloned}) {
+		t.Fatalf("clone imported its parent directory: %v", s.roots())
+	}
+	finishScan(t, s)
+
+	found := findProject(s.projectTree, cloned)
+	if found == nil || !found.Repository {
+		t.Fatalf("the cloned repository is still missing from the sidebar")
+	}
+	if s.selectedProject == nil || !samePath(s.selectedProject.Path, cloned) {
+		t.Fatalf("the cloned repository was not selected: %+v", s.selectedProject)
+	}
+}
+
+// A rescan finds repositories that appeared after the last scan, which is the
+// only way one created outside the app reaches the sidebar.
+func TestRescanFindsNewRepository(t *testing.T) {
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &settings{
+		path:           filepath.Join(t.TempDir(), "config.yaml"),
+		statePath:      filepath.Join(t.TempDir(), "state.yaml"),
+		systemLanguage: "en-US",
+		values:         preferences{Roots: []string{parent}},
+	}
+	finishScan(t, s)
+
+	added := filepath.Join(parent, "later-repo")
+	testGit(t, "init", added)
+
+	// A focus-triggered rescan is the same quiet path the window uses.
+	s.rescanOnFocus()
+	finishScan(t, s)
+	if node := findProject(s.projectTree, added); node == nil || !node.Repository {
+		t.Fatalf("a rescan did not find the repository created since the last one")
+	}
+}
+
+// A scan leaves generated trees alone, so rescanning a working folder stays
+// cheap and does not mistake a vendored checkout for a project.
+func TestScanSkipsGeneratedFolders(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendored := filepath.Join(root, "node_modules", "some-package")
+	testGit(t, "init", vendored)
+	testGit(t, "init", filepath.Join(root, "real-repo"))
+
+	tree, err := scanProjects(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	walkProjects(tree, func(n *projectNode) { paths = append(paths, n.Path) })
+	for _, path := range paths {
+		if strings.Contains(path, "node_modules") {
+			t.Fatalf("scan descended into node_modules: %v", paths)
+		}
+	}
+	if findProject(tree, filepath.Join(root, "real-repo")) == nil {
+		t.Fatalf("scan missed the real repository: %v", paths)
 	}
 }
 
@@ -214,7 +302,7 @@ func TestRepositoriesSectionListsAllFolders(t *testing.T) {
 	}
 	// A pinned project leaves the folder tree but stays in the flat list.
 	findProject(s.projectTree, filepath.Join(roots[1], names[1])).Pinned = true
-	if got := len(allProjects(s.projectTree)); got != len(names) {
+	if got := len(s.allProjects(s.projectTree)); got != len(names) {
 		t.Fatalf("allProjects = %d, want %d", got, len(names))
 	}
 }

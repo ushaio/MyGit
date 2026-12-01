@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"mygit/kit"
 	"mygit/kit/lucide"
@@ -22,7 +24,7 @@ import (
 )
 
 type preferences struct {
-	// Roots are the folders the sidebar lists, in the order they were added.
+	// Roots are repository directories, in the order they were imported.
 	Roots []string `json:"roots,omitempty" yaml:"roots,omitempty"`
 	// ProjectParentDir is the single folder of earlier versions; loading
 	// turns it into Roots and drops it.
@@ -38,6 +40,10 @@ type preferences struct {
 	AIKey          string `json:"aiKey,omitempty" yaml:"aiKey,omitempty"`
 	AIModel        string `json:"aiModel,omitempty" yaml:"aiModel,omitempty"`
 	AICommitPrompt string `json:"aiCommitPrompt,omitempty" yaml:"aiCommitPrompt,omitempty"`
+	// QuitConfirm is whether closing the window asks before the app exits. It
+	// starts on; the confirm sheet's "don't ask again" turns it off, and the
+	// general settings turn it back on.
+	QuitConfirm *bool `json:"quitConfirm,omitempty" yaml:"quitConfirm,omitempty"`
 }
 
 func loadPreferences(path string) (preferences, error) {
@@ -72,11 +78,13 @@ func savePreferences(path string, p preferences) error {
 }
 
 type settings struct {
+	updates  appUpdates
 	commands commandState
 	overview projectOverview
 	content  contentPage
 	// addProject is the two-option add sheet and its clone flow.
-	addProject addProjectDialog
+	addProject    addProjectDialog
+	projectImport *projectImportDialog
 	// pendingSelectPath is selected when the next scan finishes, after a clone.
 	pendingSelectPath string
 	// platformTab filters the sidebar by code host; empty shows every group.
@@ -84,28 +92,66 @@ type settings struct {
 	// openMethod is the title bar's chosen "open in" action.
 	openMethod string
 	// terminalSwitcherOpen and terminalSwitcherQuery drive the status bar's
-	// floating list of open terminals.
+	// floating list of every open terminal.
 	terminalSwitcherOpen  bool
 	terminalSwitcherQuery string
 	terminalSwitcherFocus bool
-	terminalTabs          map[string][]*terminalTab
-	terminalActive        map[string]int
-	terminalDialog        terminalDialog
+	terminalRegion        ui.Handle
+	// terminalCloseAsk is the terminal whose close button waits for a second
+	// click, and terminalCloseAt when it started asking; 0 asks nothing.
+	terminalCloseAsk int
+	terminalCloseAt  time.Time
+	// changeCountFn stands in for the selected worktree's change count, which
+	// tests set to a fixed number.
+	changeCountFn func() int
+	// appIcons caches the real icons of installed applications by path, and
+	// loadIcon reads one; tests replace the reader.
+	appIcons map[string]ui.ImageSource
+	loadIcon func(path string, size int) ([]byte, error)
+	// openMenuOpen is the "open in" control's list of methods, which the user
+	// opens with its chevron.
+	openMenuOpen   bool
+	terminalTabs   map[string][]*terminalTab
+	startTerminal  func(terminal.Options) (*terminal.Terminal, error)
+	terminalActive map[string]int
+	terminalFocus  int
+	terminalReveal int
+	terminalDialog terminalDialog
 	// terminalDrag and terminalTabBounds keep a dragged tab's offset and the
 	// tabs' last laid-out rectangles while the pointer reorders them.
 	terminalDrag      map[int]*ui.Point
 	terminalTabBounds map[int]ui.Rect
 	terminalNextTabID int
-	repo              repositoryState
-	state             sidebarState
-	statePath         string
-	stateProblem      string
-	projectTree       *projectNode
-	selectedProject   *projectNode
-	scanning          bool
-	scanProblem       string
-	scanVersion       uint64
-	scanCancel        context.CancelFunc
+	// pendingTerminals are the terminals state.yaml remembers from the last
+	// close, offered once the project scan has run; pendingTerminalPage is
+	// whether the terminal page showed then. terminalRestore is the sheet
+	// asking whether to start them.
+	pendingTerminals    []*terminalSession
+	pendingTerminalPage bool
+	terminalRestore     terminalRestoreDialog
+	// quitConfirm is the sheet asking whether to exit, and quitConfirmed is a
+	// yes, which lets the next close through without asking again.
+	// sessionEnding is set when the OS ends the session (logout, restart,
+	// shutdown), where asking would only hold up the shutdown.
+	quitConfirm   quitConfirmDialog
+	quitConfirmed bool
+	sessionEnding bool
+	// quitFunc stands in for closing the window on quit, which tests replace
+	// since a test has no window to close.
+	quitFunc        func()
+	repo            repositoryState
+	state           sidebarState
+	statePath       string
+	stateProblem    string
+	projectTree     *projectNode
+	selectedProject *projectNode
+	scanning        bool
+	scanProblem     string
+	scanVersion     uint64
+	scanCancel      context.CancelFunc
+	// lastFocusScan is when regaining focus last started a scan, so a user
+	// moving between windows does not scan on every switch.
+	lastFocusScan     time.Time
 	open              bool
 	choosingDirectory bool
 	view              components.SettingsState
@@ -114,6 +160,7 @@ type settings struct {
 	problem           string
 	openPath          func(string) error
 	openDialog        func(mygo.OpenDialogOptions) ([]string, error)
+	githubSaveDialog  func(mygo.SaveDialogOptions) (string, error)
 	choosingIcon      bool
 	projectIcons      map[string]ui.ImageSource
 	toast             *ui.Toast
@@ -134,6 +181,13 @@ type settings struct {
 	// flowSvc the GitHub Actions client it shares.
 	flows   workflowsPanel
 	flowSvc *workflows.WorkflowService
+	// gh is the GitHub platform tab's state: the account it reads with and the
+	// repositories it fetched.
+	gh githubPanel
+	// sidebarQuery filters the sidebar's list under whichever tab is shown.
+	sidebarQuery string
+	// assets caches the images READMEs refer to.
+	assets readmeAssets
 }
 
 func newSettings(dir string) *settings {
@@ -160,6 +214,11 @@ func newSettings(dir string) *settings {
 			s.stateProblem = s.text("读取状态失败：") + stateErr.Error()
 		}
 		s.adoptLegacyRoot()
+		// The earlier Wails build's terminal shortcuts, once.
+		s.migrateWailsTerminals()
+		// The terminals of the last session, offered once the scan has run.
+		s.pendingTerminals = s.state.TerminalSessions
+		s.pendingTerminalPage = s.state.TerminalPage
 	}
 	if err != nil {
 		s.problem = s.text("读取设置失败：") + err.Error()
@@ -182,10 +241,22 @@ func (s *settings) toolbar(c *ui.Context) {
 	if sidebar.IconButton(c, lucide.Plus(), s.text("添加项目")).Label(s.text("添加项目")).Clicked() {
 		s.openAddProjectDialog()
 	}
+	// Rescanning is the only way a repository that appeared outside the app,
+	// such as one cloned in a terminal, reaches the sidebar without a restart.
+	if button := sidebar.IconButton(c, lucide.RefreshCw(), s.text("重新扫描")).Label(s.text("重新扫描")); button.Clicked() {
+		s.rescan()
+	} else if s.scanning {
+		button.Disabled(true)
+	}
 	if sidebar.IconButton(c, lucide.Settings(), s.text("设置")+" (⌘,)").Label(s.text("设置")).Clicked() {
 		s.show()
 	}
 	ui.Spacer(c)
+	s.themeButton(c)
+}
+
+// themeButton is the toolbar's theme menu, shared by every view.
+func (s *settings) themeButton(c *ui.Context) {
 	icon := lucide.Monitor()
 	switch s.theme() {
 	case mygo.ThemeLight:
@@ -202,19 +273,19 @@ func (s *settings) toolbar(c *ui.Context) {
 	})
 }
 
-// addFolder asks for a folder to add to the sidebar.
+// addFolder scans a chosen folder for the import selection dialog.
 func (s *settings) addFolder() {
 	s.startDirectorySelection(mygo.Dialog.Open, mygo.RunOnMain)
 }
 
 func (s *settings) startDirectorySelection(open func(mygo.OpenDialogOptions) ([]string, error), onMain func(func())) {
-	if s.choosingDirectory {
+	if s.choosingDirectory || s.projectImport != nil {
 		return
 	}
 	s.choosingDirectory = true
 	opts := mygo.OpenDialogOptions{
-		Parent: s.window, Title: s.text("添加文件夹"), Message: s.text("选择要加入侧栏的文件夹。"),
-		ButtonLabel: s.text("添加"), Directory: true,
+		Parent: s.window, Title: s.text("导入本地项目"), Message: s.text("选择文件夹，扫描并导入其中的 Git 仓库。"),
+		ButtonLabel: s.text("选择"), Directory: true,
 	}
 	if roots := s.roots(); len(roots) > 0 {
 		opts.DefaultPath = filepath.Dir(roots[len(roots)-1])
@@ -225,7 +296,12 @@ func (s *settings) startDirectorySelection(open func(mygo.OpenDialogOptions) ([]
 		paths, err := open(opts)
 		onMain(func() {
 			s.choosingDirectory = false
-			s.applyFolderSelection(paths, err)
+			if err != nil {
+				s.problem = s.text("导入项目失败：") + err.Error()
+				s.toast = &ui.Toast{ID: "import-error", Title: s.text("导入项目失败"), Description: err.Error(), Type: components.ToastError}
+			} else if len(paths) > 0 {
+				s.startProjectImport(paths[0], onMain)
+			}
 			if s.window != nil {
 				s.window.Invalidate()
 			}
@@ -233,71 +309,69 @@ func (s *settings) startDirectorySelection(open func(mygo.OpenDialogOptions) ([]
 	}()
 }
 
-func (s *settings) applyFolderSelection(paths []string, err error) {
-	if err != nil {
-		s.problem = s.text("选择目录失败：") + err.Error()
-		return
-	}
-	if len(paths) == 0 {
-		return
-	}
-	info, err := os.Stat(paths[0])
-	if err != nil {
-		s.problem = s.text("无法访问所选目录：") + err.Error()
-		return
-	}
-	if !info.IsDir() {
-		s.problem = s.text("请选择文件夹。")
-		return
-	}
-	s.addRoot(filepath.Clean(paths[0]))
-}
-
-// roots lists the added folders in sidebar order.
+// roots lists the imported repositories in sidebar order.
 func (s *settings) roots() []string {
 	return s.values.Roots
 }
 
-// addRoot adds a folder to the sidebar and scans it. A folder already listed,
-// or one that contains or sits inside a listed folder, is refused so that no
-// repository appears twice.
 func (s *settings) addRoot(path string) bool {
-	path = folderPath(path)
-	for _, root := range s.roots() {
-		resolved := folderPath(root)
-		switch {
-		case samePath(resolved, path):
-			s.toast = &ui.Toast{
-				ID: "folder-listed", Title: s.text("该文件夹已在侧栏中"), Description: root,
-				Type: components.ToastError,
-			}
-			s.invalidate()
-			return false
-		case withinFolder(resolved, path):
-			s.toast = &ui.Toast{
-				ID: "folder-listed", Title: fmt.Sprintf(s.text("该文件夹已包含在「%s」中"), projectName(root)),
-				Type: components.ToastError,
-			}
-			s.invalidate()
-			return false
-		case withinFolder(path, resolved):
-			s.toast = &ui.Toast{
-				ID: "folder-listed", Title: fmt.Sprintf(s.text("「%s」已包含在此文件夹中"), projectName(root)),
-				Type: components.ToastError,
-			}
-			s.invalidate()
-			return false
+	return s.addProjects(&projectNode{Path: folderPath(path), Repository: true})
+}
+
+func (s *settings) addProjects(tree *projectNode) bool {
+	var projects []*projectNode
+	walkProjects(tree, func(node *projectNode) {
+		if node.Repository {
+			projects = append(projects, node)
 		}
-	}
-	next := s.values
-	next.Roots = append(append([]string{}, s.roots()...), path)
-	if !s.save(next) {
+	})
+	if len(projects) == 0 {
+		s.toast = &ui.Toast{ID: "import-empty", Title: s.text("未找到 Git 项目。"), Type: components.ToastInfo}
+		s.invalidate()
 		return false
 	}
-	// Without a window no one shows the result; tests drive the scan.
+	next := s.values
+	next.Roots = append([]string{}, s.roots()...)
+	var added []*projectNode
+	for _, node := range projects {
+		duplicate := false
+		for _, root := range next.Roots {
+			if samePath(root, node.Path) || sameDirectory(root, node.Path) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			next.Roots = append(next.Roots, node.Path)
+			added = append(added, node)
+		}
+	}
+	if len(added) == 0 {
+		s.toast = &ui.Toast{ID: "projects-listed", Title: s.text("发现的 Git 项目均已导入"), Type: components.ToastInfo}
+		s.invalidate()
+		return false
+	}
+	if !s.save(next) {
+		s.toast = &ui.Toast{ID: "import-error", Title: s.text("导入项目失败"), Description: s.problem, Type: components.ToastError}
+		s.invalidate()
+		return false
+	}
+	if s.state.Roots == nil {
+		s.state.Roots = make(map[string]*projectNode)
+	}
+	for _, node := range added {
+		s.state.Roots[node.Path] = mergeProjects(s.state.Roots[node.Path], node, nil)
+	}
+	s.rebuildTree()
+	s.saveSidebarState()
+	s.toast = &ui.Toast{
+		ID: "projects-imported", Title: fmt.Sprintf(s.text("已导入 %d 个 Git 项目"), len(added)),
+		Type: components.ToastInfo,
+	}
 	if s.window != nil {
 		s.scanProjects()
 	}
+	s.invalidate()
 	return true
 }
 
@@ -333,15 +407,6 @@ func folderPath(path string) string {
 		path = abs
 	}
 	return filepath.Clean(path)
-}
-
-// withinFolder reports whether path is folder or lies inside it.
-func withinFolder(folder, path string) bool {
-	if samePath(folder, path) {
-		return true
-	}
-	rel, err := filepath.Rel(filepath.Clean(folder), filepath.Clean(path))
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // samePath compares two folders the way their filesystem does.
@@ -393,13 +458,30 @@ func (s *settings) render(c *ui.Context) {
 func (s *settings) menu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout}, mygo.Separator(),
+			{Label: s.text("关于 MyGit"), Click: func(*mygo.MenuItem, *mygo.Window) { s.showAbout() }}, mygo.Separator(),
 			{Label: s.text("设置…"), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { s.show() }},
+			mygo.Separator(),
+			{Label: s.text("重新扫描侧栏"), Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) { s.rescan() }},
 			mygo.Separator(), {Role: mygo.RoleServices}, mygo.Separator(),
 			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(), {Role: mygo.RoleQuit},
 		}},
-		{Role: mygo.RoleFileMenu}, {Role: mygo.RoleEditMenu}, {Role: mygo.RoleViewMenu}, {Role: mygo.RoleWindowMenu},
+		{Role: mygo.RoleFileMenu}, {Role: mygo.RoleEditMenu}, {Role: mygo.RoleViewMenu}, windowMenu(s),
 	})
+}
+
+// windowMenu is the Window menu without an accelerator on Close: the
+// platform's default CmdOrCtrl+W is a system-wide shortcut that would close
+// the window before a terminal sees it, where Ctrl+W closes a terminal tab.
+func windowMenu(s *settings) *mygo.MenuItem {
+	items := []*mygo.MenuItem{{Role: mygo.RoleMinimize}}
+	if runtime.GOOS == "darwin" {
+		items = append(items, &mygo.MenuItem{Role: mygo.RoleZoom}, mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleFront})
+	}
+	items = append(items, &mygo.MenuItem{
+		Label: s.text("关闭窗口"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { s.window.Close() },
+	})
+	return &mygo.MenuItem{Label: s.text("窗口"), Submenu: items}
 }
 
 // Import the old preferences only when the new config does not exist.

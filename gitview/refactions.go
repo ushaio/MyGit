@@ -116,6 +116,19 @@ func (v *View) checkedOutName() string {
 	return "HEAD"
 }
 
+// checkedOutLabel names the checked out branch for a dialog's title, with the
+// remote branch it tracks: a bare "main" in a repository of several mains
+// otherwise leaves it to the reader to tell which one the write lands on.
+func (v *View) checkedOutLabel() string {
+	if v.tracking.Branch == "" {
+		return "HEAD"
+	}
+	if v.tracking.Upstream != "" {
+		return v.textf("ref_current_tracked", map[string]any{"Branch": v.tracking.Branch, "Upstream": v.tracking.Upstream})
+	}
+	return v.textf("ref_current_local", map[string]any{"Branch": v.tracking.Branch})
+}
+
 // menuGroups adds a menu's items in groups, drawing a line between groups
 // that show items, so a group with every item left out leaves no line.
 type menuGroups struct {
@@ -618,7 +631,7 @@ const refLabelWidth = 34
 // it.
 func (v *View) refActionDialog(c *ui.Context) {
 	a := &v.action
-	args := map[string]any{"Name": a.target.name, "Current": v.checkedOutName()}
+	args := map[string]any{"Name": a.target.name, "Current": v.checkedOutLabel()}
 	// A checkout's text depends on what it checks out.
 	key := "ref_" + a.op
 	if a.op == opCheckout {

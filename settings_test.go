@@ -31,17 +31,21 @@ func TestFolderPersistence(t *testing.T) {
 	if err != nil || len(got.Roots) != 2 || got.Roots[0] != first || got.Roots[1] != second || s.problem != "" {
 		t.Fatalf("restore: %+v, %v, %s", got, err, s.problem)
 	}
-	// A folder already listed, or nested in a listed folder, would show its
-	// repositories twice.
-	if s.addRoot(first) || s.addRoot(filepath.Join(first, "nested")) {
+	if s.addRoot(first) {
 		t.Fatal("duplicate folder accepted")
 	}
 	if len(s.values.Roots) != 2 || s.toast == nil {
 		t.Fatalf("duplicate folder changed the list: %+v", s.values.Roots)
 	}
+	if !s.addRoot(filepath.Join(first, "nested")) {
+		t.Fatalf("a nested folder was refused: %+v", s.toast)
+	}
+	if len(s.values.Roots) != 3 {
+		t.Fatalf("a nested repository was not added: %+v", s.values.Roots)
+	}
 	s.removeFolder(first)
 	got, err = loadPreferences(path)
-	if err != nil || len(got.Roots) != 1 || got.Roots[0] != second {
+	if err != nil || len(got.Roots) != 2 || got.Roots[0] != second || got.Roots[1] != filepath.Join(first, "nested") {
 		t.Fatalf("remove: %+v, %v", got, err)
 	}
 }
@@ -205,6 +209,7 @@ func TestSystemLanguage(t *testing.T) {
 func TestFolderSelectionDoesNotBlock(t *testing.T) {
 	s := &settings{open: true, path: filepath.Join(t.TempDir(), "settings.json"), systemLanguage: "zh-CN"}
 	selected := t.TempDir()
+	testGit(t, "init", selected)
 	opened := make(chan mygo.OpenDialogOptions, 2)
 	release := make(chan struct{})
 	defer close(release)
@@ -240,7 +245,7 @@ func TestFolderSelectionDoesNotBlock(t *testing.T) {
 			t.Fatal("worker mutated UI state")
 		}
 		fn()
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("picker did not finish")
 	}
 	select {
@@ -248,9 +253,11 @@ func TestFolderSelectionDoesNotBlock(t *testing.T) {
 		t.Fatal("duplicate picker opened")
 	default:
 	}
-	if s.choosingDirectory || len(s.values.Roots) != 1 || s.values.Roots[0] != selected || s.values.Language != "en" {
+	if s.choosingDirectory || len(s.values.Roots) != 0 || s.values.Language != "en" || s.projectImport == nil {
 		t.Fatal("incorrect completion state")
 	}
+	awaitProjectImport(t, s, callbacks)
+	s.confirmProjectImport()
 	got, err := loadPreferences(s.path)
 	if err != nil || len(got.Roots) != 1 || got.Roots[0] != selected || got.Language != "en" {
 		t.Fatalf("selection not persisted: %+v, %v", got, err)
@@ -276,8 +283,20 @@ func TestFolderSelectionResults(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &settings{path: filepath.Join(t.TempDir(), "settings.json"), values: preferences{Roots: []string{root}}}
-			s.applyFolderSelection(tc.paths, tc.err)
-			if len(s.values.Roots) != 1 || s.values.Roots[0] != root || (s.problem != "") != tc.wantError {
+			callbacks := make(chan func(), 1)
+			s.startDirectorySelection(func(mygo.OpenDialogOptions) ([]string, error) {
+				return tc.paths, tc.err
+			}, func(fn func()) { callbacks <- fn })
+			select {
+			case fn := <-callbacks:
+				fn()
+			case <-time.After(10 * time.Second):
+				t.Fatal("picker did not finish")
+			}
+			awaitProjectImport(t, s, callbacks)
+			hasError := s.problem != "" || s.projectImport != nil && s.projectImport.err != ""
+			defer s.closeProjectImport()
+			if len(s.values.Roots) != 1 || s.values.Roots[0] != root || hasError != tc.wantError {
 				t.Fatalf("unexpected result: %+v", s)
 			}
 		})

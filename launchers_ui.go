@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -36,7 +37,8 @@ func (s *settings) launcher(kind string) *launchers.Installed {
 }
 
 // launcherButtons is the title bar's "open in" split control: it opens the
-// selected worktree in the browser, the file manager, a terminal or VS Code.
+// selected worktree in the browser, the file manager, a terminal or the
+// editor, with a chevron beside it choosing which.
 func (s *settings) launcherButtons(c *ui.Context) {
 	dir := s.overview.SelectedPath
 	if dir == "" {
@@ -45,11 +47,16 @@ func (s *settings) launcherButtons(c *ui.Context) {
 	s.openSplitButton(c, dir)
 }
 
-// openMethodDef is one choice of the "open in" split button.
+// openMethodDef is one choice of the "open in" control.
 type openMethodDef struct {
 	id, full, short string
-	icon            func() *ui.SVG
-	available       bool
+	// path is the program or bundle whose own icon the choice shows, empty
+	// for the browser, which has no program of its own.
+	path string
+	icon func() *ui.SVG
+	// available reports whether the method can run now: the browser needs a
+	// repository page, the others an installed program.
+	available bool
 }
 
 // installedLauncher finds an installed launcher by id and kind.
@@ -67,59 +74,185 @@ func (s *settings) openMethodDefs(dir string) []openMethodDef {
 	if view := s.gitView(); view != nil {
 		page = view.GitHubPage()
 	}
+	files := s.launcher(launchers.Files)
 	term := s.launcher(launchers.Terminal)
 	code := s.installedLauncher("vscode", launchers.Editor)
+	filesPath, termPath, codePath := "", "", ""
+	if files != nil {
+		filesPath = files.Path
+	}
+	if term != nil {
+		termPath = term.Path
+	}
+	if code != nil {
+		codePath = code.Path
+	}
 	return []openMethodDef{
-		{id: "browser", full: s.text("在浏览器中打开"), short: s.text("浏览器"), icon: lucide.Globe, available: page != ""},
-		{id: "folder", full: s.text("在文件资源管理器中打开"), short: s.text("文件资源管理器"), icon: launchers.Glyph(launchers.Files), available: dir != ""},
-		{id: "terminal", full: s.text("在终端中打开"), short: s.text("终端"), icon: launchers.Glyph(launchers.Terminal), available: term != nil},
-		{id: "code", full: s.text("在 VS Code 中打开"), short: "VS Code", icon: launchers.Glyph(launchers.Editor), available: code != nil},
+		{id: "browser", full: s.text("在浏览器中打开"), short: s.text("浏览器"),
+			icon: lucide.Globe, available: page != ""},
+		{id: "folder", full: s.text("在文件资源管理器中打开"), short: s.text("文件资源管理器"),
+			path: filesPath, icon: launchers.Glyph(launchers.Files), available: dir != ""},
+		{id: "terminal", full: s.text("在终端中打开"), short: s.text("终端"),
+			path: termPath, icon: launchers.Glyph(launchers.Terminal), available: term != nil},
+		{id: "code", full: s.text("在 VS Code 中打开"), short: "VS Code",
+			path: codePath, icon: launchers.Glyph(launchers.Editor), available: code != nil},
 	}
 }
 
-// openSplitButton is the title bar's "open in" control: the chosen method runs
-// on click, and a chevron beside it chooses another.
+// splitFace returns the shell color of the split control and its hover,
+// pressed and shadow shades: the raised face a toolbar button has, so the
+// control matches the segmented tabs beside it.
+func splitFace(t *ui.Theme) (face, hover, pressed, shadow ui.Color) {
+	if t.Dark {
+		return t.SurfaceHover, t.SurfaceHover.Mix(t.Text, 0.08), t.SurfacePressed, ui.RGBA(0, 0, 0, 0.4)
+	}
+	return t.Surface, t.SurfaceHover, t.SurfacePressed, ui.RGBA(0, 0, 0, 0.14)
+}
+
+// splitRadius is the corner radius of each half of the split control: the
+// halves join at the middle with square corners, so the two read as one
+// control, and keep the outer edge of a toolbar button.
+func splitRadius(radius float32, left bool) (tl, tr, br, bl float32) {
+	if left {
+		return radius, 0, 0, radius
+	}
+	return 0, radius, radius, 0
+}
+
+// openSplitButton is the title bar's "open in" control: pressing the main half
+// runs the chosen method, and the chevron half lists the others in a panel
+// drawn inside the window, each with the real icon of the program it starts.
 func (s *settings) openSplitButton(c *ui.Context, dir string) {
 	t := c.Theme()
 	methods := s.openMethodDefs(dir)
-	chosen := s.openMethod
+	// Without a saved choice, the file manager leads: it is the one method
+	// that always works, and the one a project is opened with most often.
 	selected := -1
 	for i, method := range methods {
-		if method.id == chosen {
+		if method.id == s.openMethod && method.available {
 			selected = i
 		}
 	}
-	if selected < 0 || !methods[selected].available {
-		selected = 1 // the file manager, available with any directory
+	if selected < 0 {
+		// A method that cannot run here, such as a browser with no repository
+		// page, gives way to the file manager, which always can.
 		for i, method := range methods {
-			if method.id == chosen && method.available {
+			if method.id == "folder" {
 				selected = i
 			}
 		}
 	}
 	method := methods[selected]
-	ui.Row(c).Key("open-split").Shrink(0).AlignItems(ui.Center).Gap(0).Children(func() {
-		button := components.Button(c, "", components.ButtonToolbar).Shrink(0).Label(method.full).Disabled(!method.available)
-		button.Padding(t.Space(1.5), t.Space(2)).Children(func() {
-			components.Icon(c, method.icon()).Size(15, 15).Shrink(0)
+	face, hover, pressed, shadow := splitFace(t)
+	// One shell holds both halves: a single border and shadow, so no seam and
+	// no clipped edge shows between them.
+	ui.Row(c).Key("open-split").Shrink(0).Height(t.Space(9)).
+		AlignItems(ui.Center).Background(face).Radius(t.Radius).
+		Border(1, t.Border.Alpha(0.8)).Shadow(0, 1, 2, 0, shadow.Alpha(0.5)).Children(func() {
+		main := ui.ButtonBase(c).Key("open-split-main").Label(method.full).Shrink(0).FillHeight().
+			Padding(0, t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).
+			Radius(splitRadius(t.Radius, true))
+		switch {
+		case main.Pressed():
+			main.Background(pressed)
+		case main.Hovered():
+			main.Background(hover)
+		}
+		main.Children(func() {
+			s.launcherGlyph(c, method.path, method.icon, 15)
 		})
-		if button.Clicked() && method.available {
+		if main.Clicked() && method.available {
 			s.openProject(c, method.id, dir)
 		}
-		chevron := components.IconButton(c, lucide.ChevronDown(), s.text("选择打开方式"), components.IconButtonToolbar)
-		chevron.Menu(func(menu *ui.Menu) {
-			for _, choice := range methods {
+		// A hairline marks the join without cutting the shell in two.
+		ui.Box(c).Width(1).Height(t.Space(4.5)).Shrink(0).Background(t.Border.Alpha(0.8))
+		chevron := ui.ButtonBase(c).Key("open-split-chevron").Label(s.text("选择打开方式")).
+			Shrink(0).FillHeight().Padding(0, t.Space(1.5)).AlignItems(ui.Center).
+			Radius(splitRadius(t.Radius, false))
+		switch {
+		case chevron.Pressed(), s.openMenuOpen && chevron.Hovered():
+			chevron.Background(pressed)
+		case chevron.Hovered():
+			chevron.Background(hover)
+		}
+		chevron.Children(func() { components.Icon(c, lucide.ChevronDown()).Size(15, 15) })
+		if chevron.Clicked() {
+			s.openMenuOpen = !s.openMenuOpen
+			c.Invalidate()
+		}
+		s.openMethodMenu(c, chevron, methods, method.id)
+	})
+}
+
+// openMethodMenu draws the list of "open in" methods under the chevron. The
+// panel is a popover, so it flips above the control and stays inside the
+// window rather than spilling past its edge as a system menu does.
+func (s *settings) openMethodMenu(c *ui.Context, anchor ui.Element, methods []openMethodDef, chosen string) {
+	if !s.openMenuOpen {
+		// PopoverBase rebuilds the panel each frame; calling it closed keeps
+		// the anchor's own state in step with the app's.
+		return
+	}
+	t := c.Theme()
+	components.Popover(c, anchor, &s.openMenuOpen, func(panel ui.Element) {
+		// The panel is wider than the labels need, so a long method name is
+		// never cut off and the marks line up in their own column.
+		panel.Width(t.Space(66)).Padding(t.Space(1)).Gap(t.Space(0.5))
+		for _, choice := range methods {
+			choice := choice
+			row := ui.ButtonBase(c).Key("open-method:"+choice.id).Label(choice.full).
+				FillWidth().Shrink(0).Padding(t.Space(1.5), t.Space(2)).
+				Radius(t.Radius).Gap(t.Space(1.5)).AlignItems(ui.Center).
+				Disabled(!choice.available)
+			switch {
+			case choice.id == chosen:
+				row.Background(t.Text.Alpha(.08))
+			case row.Hovered() && choice.available:
+				row.Background(t.SurfaceHover)
+			}
+			row.Children(func() {
+				// The real icon of the program, so the list reads like the
+				// system's own "open with".
+				s.launcherGlyph(c, choice.path, choice.icon, 16)
 				label := choice.full
 				if !choice.available {
-					label += "（" + s.text("未安装") + "）"
+					// The brackets belong to the sentence, so each language
+					// gets its own, not the Chinese pair in English UI.
+					label = s.unavailableLabel(choice.full)
 				}
-				if menu.Item(label).Checked(choice.id == method.id).Chosen() && choice.available {
-					s.openMethod = choice.id
-					c.Invalidate()
-				}
+				components.Text(c, label).FontSize(12).Grow(1).MinWidth(0).
+					SingleLine().Ellipsis("…")
+				// A fixed mark column keeps every label's start aligned,
+				// whether or not its row is the chosen one.
+				ui.Box(c).Key("open-method-mark:"+choice.id).Size(t.Space(4), t.Space(4)).
+					Shrink(0).Children(func() {
+					if choice.id == chosen {
+						components.Icon(c, lucide.Check()).Size(14, 14)
+					}
+				})
+			})
+			if row.Clicked() && choice.available {
+				s.chooseOpenMethod(choice.id)
 			}
-		})
+		}
 	})
+}
+
+// unavailableLabel marks a method that cannot run here, in the bracket pair
+// the language uses.
+func (s *settings) unavailableLabel(name string) string {
+	if strings.HasPrefix(strings.ToLower(s.language()), "zh") {
+		return name + "（" + s.text("未安装") + "）"
+	}
+	return name + " (" + s.text("未安装") + ")"
+}
+
+// chooseOpenMethod remembers the method the main half runs and closes the
+// list, which a chosen row does. It returns without drawing anything.
+func (s *settings) chooseOpenMethod(id string) {
+	s.openMethod = id
+	s.openMenuOpen = false
+	s.invalidate()
 }
 
 // openProject performs one "open in" method, showing a toast on failure.
@@ -165,6 +298,27 @@ func (s *settings) openWith(l *launchers.Installed, dir string) {
 			})
 		}
 	}()
+}
+
+// openMethodPath is the program a method shows the icon of, empty for the
+// browser.
+func openMethodPath(methods []openMethodDef, id string) string {
+	for _, method := range methods {
+		if method.id == id {
+			return method.path
+		}
+	}
+	return ""
+}
+
+// openMethodLabel names a method's program, for tests and tooltips.
+func openMethodLabel(methods []openMethodDef, id string) string {
+	for _, method := range methods {
+		if method.id == id {
+			return method.full
+		}
+	}
+	return ""
 }
 
 // launcherSetting offers automatic choice, the installed launchers of kind

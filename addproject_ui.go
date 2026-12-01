@@ -68,14 +68,14 @@ func (s *settings) addProjectDialogView(c *ui.Context) {
 			panel.Width(t.Space(110))
 			components.Text(c, title).Bold().FontSize(t.Rem(1.1))
 			if d.stage == addProjectOptions {
-				components.Text(c, s.text("从 Git 克隆仓库，或添加本地已有文件夹。")).FontSize(12).TextColor(t.TextMuted)
+				components.Text(c, s.text("从 Git 克隆仓库，或扫描文件夹导入本地 Git 项目。")).FontSize(12).TextColor(t.TextMuted)
 				ui.Row(c).FillWidth().Gap(t.Space(3)).Children(func() {
 					s.addProjectOption(c, lucide.GitFork(), s.text("从 Git 克隆"), s.text("从 URL 克隆一个仓库。"), func() {
 						d.stage = addProjectClone
 						d.phase = clonePick
 						s.chooseCloneTarget()
 					})
-					s.addProjectOption(c, lucide.FolderPlus(), s.text("添加文件夹"), s.text("添加本地已有的文件夹。"), func() {
+					s.addProjectOption(c, lucide.FolderPlus(), s.text("导入本地项目"), s.text("选择文件夹，扫描并导入其中的 Git 仓库。"), func() {
 						s.closeAddProjectDialog()
 						s.addFolder()
 					})
@@ -275,7 +275,7 @@ func (s *settings) startClone() {
 			if !s.addRoot(destination) {
 				s.pendingSelectPath = ""
 				if d.err == "" {
-					d.err = s.text("仓库已克隆，但该文件夹无法加入侧栏。")
+					d.err = s.text("仓库已克隆，但无法导入项目。")
 				}
 			}
 			s.invalidate()
