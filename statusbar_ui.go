@@ -61,7 +61,7 @@ func (s *settings) footerChangeCount(c *ui.Context) {
 		n := s.changeCount()
 		components.Icon(c, lucide.FileDiff()).Size(13, 13).Shrink(0).TextColor(t.TextMuted)
 		components.Text(c, strconv.Itoa(n)+" "+s.text("项更改")).FontSize(11).
-			TextColor(t.TextMuted).Shrink(0).SingleLine()
+			TextColor(t.TextMuted).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 	})
 }
 

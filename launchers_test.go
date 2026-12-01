@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,15 +99,17 @@ func TestLauncherIconLoadsOnce(t *testing.T) {
 	if err := os.WriteFile(fixture, fixturePNG, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
+	var calls atomic.Int32
 	s := &settings{systemLanguage: "en", installed: []launchers.Installed{
 		{Launcher: launchers.Launcher{ID: "explorer", Name: "File Explorer", Kind: launchers.Files}, Path: `C:\Windows\explorer.exe`},
 	}}
-	s.repo.dispatch = func(fn func()) { fn() }
+	inbox := make(chan func(), 16)
+	s.repo.dispatch = func(fn func()) { inbox <- fn }
 	s.loadIcon = func(path string, size int) ([]byte, error) {
-		calls++
+		calls.Add(1)
 		if path != `C:\Windows\explorer.exe` {
-			t.Fatalf("read %q", path)
+			t.Errorf("read %q", path)
+			return nil, os.ErrInvalid
 		}
 		return os.ReadFile(fixture)
 	}
@@ -115,28 +118,21 @@ func TestLauncherIconLoadsOnce(t *testing.T) {
 	}, 700, 300)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	if calls != 1 {
-		t.Fatalf("the icon was read %d times in the first frame", calls)
+	select {
+	case callback := <-inbox:
+		callback()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the icon never arrived")
 	}
 	// Frames after the read keep using the cache instead of reading again.
 	for i := 0; i < 5; i++ {
 		tt.Frame()
 	}
-	if calls != 1 {
-		t.Fatalf("the icon was read %d times", calls)
-	}
-	// The read runs off the UI thread, so wait for it rather than assume one
-	// frame was enough.
-	deadline := time.Now().Add(5 * time.Second)
-	for s.appIcons[`C:\Windows\explorer.exe`] == nil && time.Now().Before(deadline) {
-		tt.Frame()
-		time.Sleep(5 * time.Millisecond)
-	}
 	if s.appIcons[`C:\Windows\explorer.exe`] == nil {
 		t.Fatal("the icon never arrived")
 	}
-	if calls != 1 {
-		t.Fatalf("the icon was read %d times", calls)
+	if calls.Load() != 1 {
+		t.Fatalf("the icon was read %d times", calls.Load())
 	}
 }
 

@@ -344,6 +344,11 @@ func TestTerminalDialogListsShellTypes(t *testing.T) {
 // A shortcut keeps the type it was saved with, and loses one that is not
 // installed here instead of failing to start.
 func TestTerminalPresetKeepsShellType(t *testing.T) {
+	previous := terminalShellCatalog
+	terminalShellCatalog = func() []terminalShell {
+		return []terminalShell{{ID: "powershell", Available: true}, {ID: "pwsh", Available: true}}
+	}
+	t.Cleanup(func() { terminalShellCatalog = previous })
 	repo := filepath.Join(t.TempDir(), "repo")
 	s := &settings{systemLanguage: "en", statePath: filepath.Join(t.TempDir(), "state.yaml")}
 	s.selectedProject = &projectNode{Path: repo, Repository: true}

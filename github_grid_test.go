@@ -176,7 +176,10 @@ func TestGitHubGridEmptyAndErrorStates(t *testing.T) {
 }
 
 func TestGitHubGridOpensLocalRepository(t *testing.T) {
-	repo := t.TempDir()
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	testGit(t, "init", "-b", "main", repo)
 	testGit(t, "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial")
 	s := githubGridFixture()
