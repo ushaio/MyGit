@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	liquid "github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"mygit/kit"
 	"mygit/kit/lucide"
@@ -19,14 +18,10 @@ const (
 	detailFiles
 )
 
-// The open details float historyPanelMargin from the view's edges,
-// historyPanelHeight tall until their tab row is dragged, keeping at least
-// historyPanelMinHeight of themselves and historyListMinHeight of the list.
 const (
-	historyPanelHeight    = 460
-	historyPanelMinHeight = 120
-	historyListMinHeight  = 120
-	historyPanelMargin    = 8
+	historyPanelMaxDefault = 380
+	historyPanelMinHeight  = 120
+	historyListMinHeight   = 120
 )
 
 // historyState is the view's history: the commit list, its find bar and the
@@ -54,13 +49,10 @@ type historyState struct {
 	// selected is the selected row's hash, and reveal a commit to select
 	// once the history is read.
 	selected, reveal string
-	// open shows the selected commit's details floating over the list's
-	// lower part, and height is the history's height, from which the list
-	// keeps its last rows and scroll bar clear of them. panel is the height
-	// their tab row was dragged to, zero for the default.
-	open          bool
-	detail        int
-	height, panel float32
+	// panel is the height the details were dragged to, zero for the default.
+	open                 bool
+	detail               int
+	width, height, panel float32
 	// changes holds the selected commit's changed files and files all of
 	// its files.
 	changes, files *filePane
@@ -365,16 +357,16 @@ func (v *View) selectedWatch() string {
 func (h *historyState) panelHeight() float32 {
 	height := h.panel
 	if height <= 0 {
-		height = historyPanelHeight
+		height = min(historyPanelMaxDefault, h.height*.42)
 	}
 	if h.height > 0 {
-		height = min(height, h.height-historyPanelMargin-historyListMinHeight)
+		height = min(height, h.height-historyListMinHeight)
 	}
 	return max(historyPanelMinHeight, height)
 }
 
 // historyView shows the commit list, with the find bar above it while
-// open, under the selected commit's details floating in a glass panel.
+// open, above the selected commit's resizable details.
 func (v *View) historyView(c *ui.Context) {
 	t := c.Theme()
 	h := &v.history
@@ -406,7 +398,7 @@ func (v *View) historyView(c *ui.Context) {
 		h.open = false
 	}
 	list := func() {
-		ui.Column(c).Fill().MinHeight(0).Children(func() {
+		ui.Column(c).Grow(1).FillWidth().MinHeight(0).Clip().Children(func() {
 			// The overlay covers the find bar's place or else the list's
 			// first rows.
 			top := v.overlayHeight
@@ -422,24 +414,17 @@ func (v *View) historyView(c *ui.Context) {
 			if bar.Changed() {
 				v.showMatch()
 			}
-			// The list reaches the edges, insetting only its rows; its rows and
-			// scroll bar start clear of the overlay and end clear of the open
-			// details.
-			var covered float32
-			if h.open {
-				covered = h.panelHeight() + historyPanelMargin
-			}
 			components.List(c, &h.list, len(h.rows), func(i int) {
 				v.commitRow(c, v.repo.commits[h.rows[i]], h.graph[i])
-			}).Fill().Padding(top+t.Space(1.5), t.Space(2), covered+t.Space(2), t.Space(2)).
-				ScrollbarInsets(top+min(top, historyPanelMargin), 0, covered+min(covered, historyPanelMargin), 0)
+			}).Fill().Padding(top+t.Space(1.5), t.Space(2), t.Space(2), t.Space(2)).
+				ScrollbarInsets(top, 0, 0, 0)
 		})
 	}
 	// The list keeps its place in the tree as the details open and close,
 	// so its rows keep their state.
 	ui.Column(c).Fill().MinHeight(0).Draw(func(_ *ui.Painter, r ui.Rect) {
-		if h.height != r.H {
-			h.height = r.H
+		if h.width != r.W || h.height != r.H {
+			h.width, h.height = r.W, r.H
 			c.Invalidate()
 		}
 	}).Children(func() {
@@ -447,21 +432,18 @@ func (v *View) historyView(c *ui.Context) {
 		if !h.open {
 			return
 		}
-		// A faint lift separates the panel from the rows it covers.
-		shadow := ui.RGBA(0, 0, 0, .08)
-		if t.Dark {
-			shadow = ui.RGBA(0, 0, 0, .24)
-		}
-		ui.Column(c).Key("commit-details").Absolute().Height(h.panelHeight()).
-			Right(historyPanelMargin).Bottom(historyPanelMargin).Left(historyPanelMargin).MinHeight(0).
-			Radius(t.Radius*1.5).Border(1, t.Border).Clip().
-			Material(liquid.Glass{Style: liquid.Regular, Tint: t.Surface.Alpha(.7)}).
-			Shadow(0, 2, 8, 0, shadow).Children(func() { v.commitDetails(c) })
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border)
+		ui.Column(c).Key("commit-details").FillWidth().Height(h.panelHeight()).Shrink(0).
+			MinHeight(0).Clip().Background(t.Background).Children(func() { v.commitDetails(c) })
 	})
 }
 
 // commitRowHeight is a commit row's height, which the graph's lines span.
-const commitRowHeight = 26
+const (
+	commitRowHeight          = 24
+	historyAuthorNameWidth   = 560
+	historyFullMetadataWidth = 620
+)
 
 // commitRow shows a commit's graph, refs, subject, author, hash and date,
 // with the checked out commit's subject bold. A merge's node collapses or
@@ -482,16 +464,21 @@ func (v *View) commitRow(c *ui.Context, commit Commit, row graphRow) {
 		}
 		merge = &mergeToggle{collapsed: collapsed, label: label, toggle: func() { v.history.toggle = commit.Hash }}
 	}
-	ui.Row(c).FillWidth().MinWidth(0).Height(commitRowHeight).AlignItems(ui.Center).Padding(0, t.Space(2)).ContextMenu(func(m *ui.Menu) {
+	item := ui.Row(c).FillWidth().MinWidth(0).Height(commitRowHeight).AlignItems(ui.Center).Padding(0, t.Space(2))
+	if v.history.open && v.history.selected == commit.Hash {
+		item.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + 3, W: 2, H: r.H - 6}, t.Accent, 1)
+		})
+	}
+	item.ContextMenu(func(m *ui.Menu) {
 		v.commitMenu(c, m, commit)
 	}).Children(func() {
 		graphCell(c, row, commitRowHeight, merge)
 		ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(t.Space(1.5)).Padding(0, 0, 0, t.Space(1)).Children(func() {
 			if len(commit.Refs) > 0 {
-				// Refs give way to the subject rather than hiding it.
-				ui.Row(c).Shrink(1).MinWidth(0).MaxWidth(320).Gap(t.Space(1)).Clip().Children(func() { refPills(c, commit.Refs, v.tracking.Upstream, v.repo.github, row.Column) })
+				v.refSummary(c, commit.Refs, row.Column)
 			}
-			ui.Row(c).Grow(1).MinWidth(120).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+			ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
 				subject := components.Text(c, commit.Subject).FontSize(13).MinWidth(0).SingleLine().Ellipsis("…")
 				if commit.Hash == v.repo.head {
 					subject.Bold()
@@ -500,13 +487,18 @@ func (v *View) commitRow(c *ui.Context, commit Commit, row graphRow) {
 					components.Icon(c, lucide.CornerDownLeft).Size(12, 12).Shrink(0).TextColor(t.TextMuted.Alpha(.6))
 				}
 			})
-			ui.Row(c).Width(140).Shrink(0).AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
+			v.historyMetadata(c, func() {
 				v.avatarStack(c, commit, 16)
-				components.Text(c, commit.Author).FontSize(12).Grow(1).MinWidth(0).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				if v.history.width >= historyAuthorNameWidth {
+					components.Text(c, commit.Author).FontSize(12).Grow(1).MinWidth(0).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				}
+			}, commit.Short, func() {
+				format := "2006-01-02 15:04"
+				if v.history.width < historyFullMetadataWidth {
+					format = "2006-01-02"
+				}
+				components.Text(c, commit.AuthorDate.Local().Format(format)).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			})
-			components.Text(c, commit.Short).FontSize(12).Width(64).Shrink(0).TextColor(t.TextMuted).SingleLine()
-			components.Text(c, commit.AuthorDate.Local().Format("2006-01-02 15:04")).FontSize(12).Width(112).Shrink(0).
-				TextColor(t.TextMuted).SingleLine().TextAlign(ui.End)
 		})
 	})
 }
@@ -519,7 +511,7 @@ func (v *View) entryRow(c *ui.Context, e Entry, row graphRow) {
 	ui.Row(c).FillWidth().MinWidth(0).Height(commitRowHeight).AlignItems(ui.Center).Padding(0, t.Space(2)).Children(func() {
 		graphCell(c, row, commitRowHeight, nil)
 		ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(t.Space(1.5)).Padding(0, 0, 0, t.Space(1)).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(120).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+			ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
 				if e.Lead != nil {
 					e.Lead(c)
 				} else {
@@ -531,19 +523,63 @@ func (v *View) entryRow(c *ui.Context, e Entry, row graphRow) {
 				}
 				components.Text(c, e.Title).FontSize(13).Bold().MinWidth(0).SingleLine().Ellipsis("…")
 			})
-			ui.Row(c).Width(140).Shrink(0).AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
+			v.historyMetadata(c, func() {
 				if e.Author != nil {
 					e.Author(c)
 				}
-			})
-			ui.Box(c).Width(64).Shrink(0)
-			ui.Row(c).Width(112).Shrink(0).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			}, "", func() {
 				if e.Date != nil {
 					e.Date(c)
 				}
 			})
 		})
 	})
+}
+
+func (v *View) historyMetadata(c *ui.Context, author func(), hash string, date func()) {
+	t := c.Theme()
+	authorWidth, dateWidth := float32(100), float32(104)
+	if v.history.width < historyFullMetadataWidth {
+		authorWidth, dateWidth = 76, 68
+	}
+	if v.history.width < historyAuthorNameWidth {
+		authorWidth = 28
+	}
+	ui.Row(c).Width(authorWidth).Shrink(0).Clip().AlignItems(ui.Center).Gap(t.Space(1)).Children(author)
+	if v.history.width >= historyFullMetadataWidth {
+		components.Text(c, hash).FontSize(12).Width(56).Shrink(0).TextColor(t.TextMuted).SingleLine()
+	}
+	ui.Row(c).Width(dateWidth).Shrink(0).Clip().AlignItems(ui.Center).Justify(ui.End).Children(date)
+}
+
+func visibleRef(ref string) bool {
+	return !strings.HasSuffix(ref, "/HEAD") || isHeadRef(ref) || strings.HasPrefix(ref, "tag: ")
+}
+
+func (v *View) refSummary(c *ui.Context, refs []string, column int) {
+	var primary string
+	var names []string
+	for _, ref := range refs {
+		if !visibleRef(ref) {
+			continue
+		}
+		if primary == "" || isHeadRef(ref) {
+			primary = ref
+		}
+		names = append(names, ref)
+	}
+	if primary == "" {
+		return
+	}
+	t := c.Theme()
+	group := ui.Row(c).Shrink(1).MinWidth(0).MaxWidthPercent(28).Gap(t.Space(.5)).AlignItems(ui.Center)
+	group.Children(func() {
+		refPills(c, []string{primary}, v.tracking.Upstream, v.repo.github, column)
+		if len(names) > 1 {
+			components.Text(c, "+"+strconv.Itoa(len(names)-1)).FontSize(11).TextColor(t.TextMuted).Shrink(0).SingleLine()
+		}
+	})
+	components.Tooltip(c, group, strings.Join(names, "\n"))
 }
 
 // refPills labels the branches, remote branches and tags at a commit in the
@@ -556,6 +592,9 @@ func refPills(c *ui.Context, refs []string, upstream string, github map[string]b
 	t := c.Theme()
 	head := slices.ContainsFunc(refs, isHeadRef)
 	for _, ref := range refs {
+		if !visibleRef(ref) {
+			continue
+		}
 		border, background := refColors(column, t.Dark)
 		icon, name, current := lucide.GitBranch, ref, ref == upstream
 		switch {
@@ -564,17 +603,16 @@ func refPills(c *ui.Context, refs []string, upstream string, github map[string]b
 			border, background = tagColors(t.Dark)
 		case isHeadRef(ref):
 			icon, name, current = lucide.CircleDot, strings.TrimPrefix(ref, "HEAD -> "), true
-		case strings.HasSuffix(ref, "/HEAD"):
-			continue
 		default:
 			if remote := refRemote(github, ref); remote != "" {
 				icon = remoteIcon(github, remote)
 			}
 		}
-		pill := ui.Row(c).Shrink(0).Height(18).Radius(5).Border(1, border).Background(background).Padding(0, 6).Gap(4).AlignItems(ui.Center)
+		pill := ui.Row(c).Shrink(1).MinWidth(0).MaxWidthPercent(100).Height(18).Radius(t.Radius).
+			Border(1, border.Mix(t.Background, .6)).Background(background).Padding(0, 4).Gap(3).AlignItems(ui.Center)
 		pill.Children(func() {
 			components.Icon(c, icon).Size(11, 11).Shrink(0).TextColor(t.Text)
-			label := components.Text(c, name).FontSize(11).TextColor(t.Text).SingleLine()
+			label := components.Text(c, name).FontSize(11).TextColor(t.Text).MinWidth(0).SingleLine().Ellipsis("…")
 			if current {
 				label.Bold()
 			}
@@ -610,17 +648,17 @@ func (v *View) commitDetails(c *ui.Context) {
 		detail = max(detail, detailChanges)
 	}
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
-		bar := ui.Row(c).FillWidth().Shrink(0).Padding(t.Space(1.5)).AlignItems(ui.Center).Cursor(ui.CursorResizeNS)
+		bar := ui.Row(c).FillWidth().Shrink(0).Padding(0, t.Space(1)).Background(t.Surface).AlignItems(ui.Center).Cursor(ui.CursorResizeNS)
 		bar.Children(func() {
 			var tabs ui.TabsParts
 			if entry {
 				tab := detail - detailChanges
-				tabs = components.Tabs(c, &tab, components.TabsHighlight, v.text("commit_changes"), v.text("commit_files"))
+				tabs = components.Tabs(c, &tab, components.TabsUnderline, v.text("commit_changes"), v.text("commit_files"))
 				if tabs.List.Changed() {
 					h.detail = tab + detailChanges
 				}
 			} else {
-				tabs = components.Tabs(c, &h.detail, components.TabsHighlight,
+				tabs = components.Tabs(c, &h.detail, components.TabsUnderline,
 					v.text("commit_message"), v.text("commit_changes"), v.text("commit_files"))
 			}
 			if tabs.List.Changed() {
@@ -666,13 +704,13 @@ func (v *View) commitMessage(c *ui.Context, commit Commit, column int) {
 	t := c.Theme()
 	field := func(label string, value func()) {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(t.Space(3)).Children(func() {
-			components.Text(c, label).FontSize(12).Width(88).Shrink(0).TextColor(t.TextMuted).SingleLine()
-			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(t.Space(1.5)).Children(value)
+			components.Text(c, label).FontSize(12).Width(64).Shrink(0).TextColor(t.TextMuted).SingleLine()
+			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Wrap().Gap(t.Space(1)).Children(value)
 		})
 	}
 	person := func(role, name, email string, date time.Time) {
 		ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(t.Space(2.5)).Children(func() {
-			v.avatarView(c, name, email, 36)
+			v.avatarView(c, name, email, 30)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Selectable().Children(func() {
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
 					components.Text(c, name).FontSize(13).Bold().MinWidth(0).SingleLine().Ellipsis("…")
@@ -695,7 +733,7 @@ func (v *View) commitMessage(c *ui.Context, commit Commit, column int) {
 		people = append(people, func() { person(v.text("commit_co_author"), co.Name, co.Email, time.Time{}) })
 	}
 	components.ScrollView(c, components.ScrollViewOptions{}).Fill().Children(func() {
-		ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Children(func() {
+		ui.Column(c).FillWidth().Shrink(0).Gap(t.Space(1.5)).Padding(t.Space(2.5), t.Space(4)).Children(func() {
 			// People sit two to a row, keeping equal widths in a last row of one
 			// when there are more than two.
 			for i := 0; i < len(people); i += 2 {

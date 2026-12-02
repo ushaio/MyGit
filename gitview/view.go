@@ -25,8 +25,8 @@ import (
 // Default widths of the refs pane and the file trees, and their limits; the
 // section keeps at least sectionMinWidth.
 const (
-	refsWidth, refsMinWidth, refsMaxWidth, sectionMinWidth = 248, 176, 420, 320
-	treeWidth                                              = 260
+	refsWidth, refsMinWidth, refsMaxWidth, sectionMinWidth = 204, 160, 420, 320
+	treeWidth                                              = 212
 )
 
 // Options configure a View. Dispatch is required; the rest is optional.
@@ -999,8 +999,12 @@ func treeRow(c *ui.Context) float32 { return c.Theme().Space(6) }
 // up with the ref groups' icons, which follow their disclosure arrow.
 func sidebarItem(c *ui.Context, label string, icon *ui.SVG, selected bool, trailing func(*ui.Context, float32)) ui.Element {
 	t := c.Theme()
+	ink := t.TextMuted
+	if selected {
+		ink = t.Accent
+	}
 	return components.SidebarItemWithSlots(c, label, selected, func(c *ui.Context, _ float32) {
-		components.Icon(c, icon).Size(t.Space(3.5), t.Space(3.5)).Shrink(0).TextColor(t.Accent)
+		components.Icon(c, icon).Size(t.Space(3.5), t.Space(3.5)).Shrink(0).TextColor(ink)
 	}, trailing).Height(treeRow(c)).Padding(0, t.Space(2), 0, t.Space(2)+arrowSpan(c)).Gap(t.Space(1.5)).FontSize(13)
 }
 
@@ -1083,7 +1087,7 @@ func (v *View) refGroup(c *ui.Context, key, label string, icon *ui.SVG, open, fi
 	}
 	ui.Column(c).Key("group-" + key).FillWidth().Shrink(0).Children(func() {
 		parts := components.Collapsible(c, label, state, components.CollapsibleOptions{ArrowPosition: components.ArrowLeft, Leading: func() {
-			components.Icon(c, icon).Size(t.Space(3.5), t.Space(3.5)).Shrink(0).TextColor(t.Accent)
+			components.Icon(c, icon).Size(t.Space(3.5), t.Space(3.5)).Shrink(0).TextColor(t.TextMuted)
 		}}, func() {
 			components.Tree(c, rows)
 		})
@@ -1171,7 +1175,7 @@ func (v *View) worktreeRows(c *ui.Context, checkouts []Checkout) {
 		ui.Column(c).Key("ref-" + id).FillWidth().Shrink(0).Children(func() {
 			row := components.TreeItem(c, worktreeName(w.Path), nil, v.section == sectionCommits && v.ref == id, nil).Height(treeRow(c))
 			if shown {
-				row.Bold()
+				row.FontWeight(600).TextColor(c.Theme().Accent)
 			}
 			tip := w.Path
 			if w.Branch != "" {

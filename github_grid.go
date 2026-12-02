@@ -115,7 +115,7 @@ func (s *settings) githubGridPage(c *ui.Context) {
 	t, p := c.Theme(), &s.gh
 	ui.Column(c).Key("github-repositories-page").Fill().Padding(sidebar.HeaderHeight(c), 0, 0, 0).Children(func() {
 		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(t.Border)
-		ui.Column(c).Fill().Padding(t.Space(4)).Gap(t.Space(3)).Children(func() {
+		ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).Children(func() {
 			ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
 				if components.IconButton(c, lucide.ArrowLeft(), s.text("返回项目"), components.IconButtonCompact).Clicked() {
 					p.gridOpen = false
@@ -214,7 +214,7 @@ func (s *settings) githubGridPage(c *ui.Context) {
 				return
 			}
 			p.grid.Key = func(i int) any { return strings.ToLower(repos[i].repo.FullName) }
-			components.GridView(c, &p.grid, len(repos), t.Space(60), t.Space(46), func(i int) {
+			components.GridView(c, &p.grid, len(repos), t.Space(60), t.Space(36), func(i int) {
 				s.githubGridCard(c, repos[i])
 			}).FillWidth().Grow(1).MinHeight(0)
 		})
@@ -223,14 +223,14 @@ func (s *settings) githubGridPage(c *ui.Context) {
 
 func (s *settings) githubGridCard(c *ui.Context, item githubGridRepo) {
 	t, repo := c.Theme(), item.repo
-	card := ui.ButtonBase(c).Column().Fill().MinWidth(0).AlignItems(ui.Start).Padding(t.Space(4)).Gap(t.Space(2)).
+	card := ui.ButtonBase(c).Column().Fill().MinWidth(0).AlignItems(ui.Start).Padding(t.Space(3)).Gap(t.Space(1.25)).
 		Label(repo.FullName).Border(1, t.Border).Radius(t.Radius).Background(t.Surface).Cursor(ui.CursorPointer)
 	if card.Hovered() {
 		card.Background(t.SurfaceHover).Border(1, t.Accent.Alpha(.5))
 	}
 	card.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-			components.Icon(c, lucide.FolderGit2()).Size(18, 18).Shrink(0).TextColor(t.Accent)
+			components.Icon(c, lucide.FolderGit2()).Size(16, 16).Shrink(0).TextColor(t.TextMuted)
 			name := components.Text(c, repo.Name).FontSize(14).Bold().SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			components.Tooltip(c, name, repo.FullName)
 			if repo.Private {

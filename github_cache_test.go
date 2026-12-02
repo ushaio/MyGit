@@ -75,8 +75,8 @@ func TestGitHubCacheRoundTrip(t *testing.T) {
 	if !restored.gh.loaded {
 		t.Fatal("the cache restored nothing")
 	}
-	if restored.gh.source != githubSourceCache {
-		t.Fatalf("source = %q, want %q", restored.gh.source, githubSourceCache)
+	if restored.gh.connection != nil {
+		t.Fatal("restoring cached repositories also restored a live connection")
 	}
 	if !reflect.DeepEqual(restored.gh.starredPages, cache.Starred) || !reflect.DeepEqual(restored.gh.ownedPages, cache.Owned) {
 		t.Fatalf("pages = %+v / %+v, want the cached ones", restored.gh.starredPages, restored.gh.ownedPages)

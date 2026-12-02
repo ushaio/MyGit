@@ -37,7 +37,7 @@ func main() {
 			Height:       820,
 			MinWidth:     960,
 			MinHeight:    640,
-			LeftWidth:    244,
+			LeftWidth:    212,
 			LeftMinWidth: 184,
 			LeftMaxWidth: 440,
 			Left:         settings.worktreeSidebar,

@@ -133,6 +133,50 @@ func TestSettingsInteraction(t *testing.T) {
 	}
 }
 
+func TestSettingsBlankClickLeavesSearch(t *testing.T) {
+	for _, width := range []int{620, 1100} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			s := &settings{open: true, systemLanguage: "zh-CN"}
+			page := ui.NewTester(s.render, width, 760)
+			page.SetPreferences(ui.Preferences{ReduceMotion: true})
+			dialog, ok := page.AccessByRole(ui.RoleDialog, "设置")
+			if !ok {
+				t.Fatal("settings dialog missing")
+			}
+			panel := dialog.Bounds
+			if err := page.Click("搜索设置"); err != nil {
+				t.Fatal(err)
+			}
+			page.Type("no-such-setting")
+			if s.view.Query != "no-such-setting" {
+				t.Fatal("search did not accept keyboard input")
+			}
+			for _, offset := range []float32{20, 35} {
+				page.ClickAt(panel.X+panel.W-offset, panel.Y+panel.H-offset)
+				page.Type("x")
+				search, ok := page.Access("搜索设置")
+				if !ok || !s.open || search.Focused || s.view.Query != "no-such-setting" {
+					t.Fatalf("blank click: open=%t searchFocused=%t query=%q", s.open, search.Focused, s.view.Query)
+				}
+			}
+			page.Key(0, ui.KeyTab)
+			first := "关闭设置"
+			if width == 1100 {
+				first = "搜索设置"
+			}
+			if control, ok := page.Access(first); !ok || !control.Focused {
+				t.Fatal("Tab did not return to the first control")
+			}
+			page.ClickAt(panel.X+panel.W-20, panel.Y+panel.H-20)
+			page.Key(0, ui.KeyEscape)
+			page.Frame()
+			if s.open {
+				t.Fatal("Escape did not close settings")
+			}
+		})
+	}
+}
+
 func TestAppearanceAndLanguage(t *testing.T) {
 	s := &settings{path: filepath.Join(t.TempDir(), "settings.json"), systemLanguage: "zh-CN"}
 	s.values.Roots = []string{"/Users/example/Projects"}

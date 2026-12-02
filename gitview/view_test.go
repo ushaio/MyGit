@@ -55,6 +55,29 @@ func testRepo(t *testing.T) string {
 	return repo
 }
 
+func TestNarrowHistoryKeepsSubjectBesideLongRefs(t *testing.T) {
+	v, _ := testView(t, Options{})
+	v.history.width = 350
+	branch := "feature/" + strings.Repeat("long-name-", 8)
+	commit := Commit{Hash: "123456789", Short: "1234567", Subject: "Keep the summary readable",
+		Refs: []string{"tag: v1", "origin/HEAD", "HEAD -> " + branch, "origin/" + branch}}
+	page := ui.NewTester(func(c *ui.Context) {
+		v.commitRow(c, commit, graphRow{Columns: 1})
+	}, 350, 60)
+	title, ok := page.Find(commit.Subject)
+	count, found := page.Find("+2")
+	if !ok || !found || title.W < 100 || count.X+count.W > title.X+1 {
+		t.Fatalf("subject %+v and refs count %+v at narrow width", title, count)
+	}
+	if !page.HasText(branch) || page.HasText("v1") || page.HasText(commit.Short) {
+		t.Fatalf("narrow history: %v", page.Texts())
+	}
+	details := ui.NewTester(func(c *ui.Context) { v.commitMessage(c, commit, 0) }, 350, 320)
+	if !details.HasText("v1") || !details.HasText("origin/"+branch) || details.HasText("origin/HEAD") {
+		t.Fatalf("detail refs: %v", details.Texts())
+	}
+}
+
 func TestViewHidesFilteredRefsAndShowsEntries(t *testing.T) {
 	repo := testRepo(t)
 	wt := filepath.Join(t.TempDir(), "task")

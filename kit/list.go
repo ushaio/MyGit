@@ -113,7 +113,7 @@ func collection(c *ui.Context, s *ListState, count int, role ui.Role, decorate f
 			}
 			item.Selected(selected).Background(ui.Transparent).TextColor(t.Text)
 			if selected {
-				item.Background(t.Text.Alpha(.1))
+				item.Background(t.Selection)
 			}
 			// MyGo reports double-click on the second press, before the
 			// release that produces Clicked; it is not an OnClick sub-event.

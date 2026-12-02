@@ -528,16 +528,15 @@ func (v *View) commitBox(c *ui.Context, p *filePane) {
 		amended := v.amend
 		// Amend and the AI action share the row above the message, leaving the
 		// commit actions their full width below it.
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-			components.Checkbox(c, &v.amend, v.text("amend_last_commit")).Disabled(v.Syncing() != "" || v.repo.head == "")
-			ui.Spacer(c)
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+			components.Checkbox(c, &v.amend, v.text("amend_last_commit")).Shrink(0).Disabled(v.Syncing() != "" || v.repo.head == "")
 			if v.opts.AICommit != nil {
 				aiLabel := v.text("ai_generate")
 				busy := v.aiBusy[v.path]
 				if busy {
 					aiLabel = v.text("ai_generating")
 				}
-				ai := components.Button(c, aiLabel, components.ButtonGhost).Shrink(0).Disabled(busy || staged == 0 || !v.CanStage())
+				ai := components.Button(c, aiLabel, components.ButtonGhost).Padding(t.Space(1), t.Space(1.5)).Shrink(0).Disabled(busy || staged == 0 || !v.CanStage())
 				if ai.Clicked() && !busy && staged > 0 {
 					v.generateAI()
 				}
@@ -566,11 +565,15 @@ func (v *View) commitBox(c *ui.Context, p *filePane) {
 			label = v.text("committing")
 		}
 		ui.Row(c).FillWidth().Wrap().Gap(t.Space(1)).Children(func() {
-			b := components.Button(c, label, components.ButtonPrimary).Grow(1).Disabled(!ready)
+			action := func(text string, variant components.ButtonVariant) ui.Element {
+				w, _ := c.MeasureText(0, ui.Span{Text: text})
+				return components.Button(c, text, variant).MinWidth(w+t.Space(4)+2).Grow(1).Padding(t.Space(1.5), t.Space(2))
+			}
+			b := action(label, components.ButtonPrimary).Disabled(!ready)
 			if b.Clicked() && ready {
 				v.commit(false)
 			}
-			push := components.Button(c, v.text("commit_and_push"), components.ButtonSecondary).Grow(1).Disabled(!ready || v.tracking.Branch == "")
+			push := action(v.text("commit_and_push"), components.ButtonSecondary).Disabled(!ready || v.tracking.Branch == "")
 			if push.Clicked() && ready && v.tracking.Branch != "" {
 				v.commit(true)
 			}

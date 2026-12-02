@@ -65,30 +65,31 @@ func (s *settings) addProjectDialogView(c *ui.Context) {
 			DisableEscapeClose:   running,
 		}, func(panel ui.Element) {
 			t := c.Theme()
-			panel.Width(t.Space(110))
-			components.Text(c, title).Bold().FontSize(t.Rem(1.1))
 			if d.stage == addProjectOptions {
-				components.Text(c, s.text("从 Git 克隆仓库，或扫描文件夹导入本地 Git 项目。")).FontSize(12).TextColor(t.TextMuted)
-				ui.Row(c).FillWidth().Gap(t.Space(3)).Children(func() {
-					s.addProjectOption(c, lucide.GitFork(), s.text("从 Git 克隆"), s.text("从 URL 克隆一个仓库。"), func() {
+				panel.Width(t.Space(96)).Padding(t.Space(3)).Gap(t.Space(1))
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(0, t.Space(1), t.Space(1), t.Space(2)).Children(func() {
+					components.Text(c, title).Grow(1).FontSize(t.Rem(1.1)).FontWeight(600)
+					if components.IconButton(c, lucide.X(), s.text("关闭"), components.IconButtonPlain).Clicked() {
+						s.closeAddProjectDialog()
+					}
+				})
+				ui.Column(c).FillWidth().Children(func() {
+					if addProjectOption(c, lucide.GitFork(), s.text("从 Git 克隆"), s.text("通过仓库地址克隆到本地")).AutoFocus().Clicked() {
 						d.stage = addProjectClone
 						d.phase = clonePick
 						s.chooseCloneTarget()
-					})
-					s.addProjectOption(c, lucide.FolderPlus(), s.text("导入本地项目"), s.text("选择文件夹，扫描并导入其中的 Git 仓库。"), func() {
+					}
+					ui.Box(c).AlignSelf(ui.Stretch).Height(1).Margin(0, t.Space(2)).Background(t.Border)
+					if addProjectOption(c, lucide.FolderPlus(), s.text("导入本地项目"), s.text("扫描文件夹，选择要导入的仓库")).Clicked() {
 						s.closeAddProjectDialog()
 						s.addFolder()
-					})
-				})
-				ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-					if components.Button(c, s.text("取消"), components.ButtonSecondary).Clicked() {
-						s.closeAddProjectDialog()
 					}
 				})
 				return
 			}
 
 			// Clone stage.
+			components.Text(c, title).Bold().FontSize(t.Rem(1.1))
 			components.Text(c, s.text("选择克隆位置，然后输入仓库地址。")).FontSize(12).TextColor(t.TextMuted)
 			ui.Column(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
 				components.Text(c, s.text("目标文件夹")).FontSize(12).TextColor(t.TextMuted)
@@ -170,22 +171,23 @@ func (s *settings) addProjectDialogView(c *ui.Context) {
 	})
 }
 
-// addProjectOption is one large choice card.
-func (s *settings) addProjectOption(c *ui.Context, icon *ui.SVG, title, detail string, choose func()) {
+func addProjectOption(c *ui.Context, icon *ui.SVG, title, detail string) ui.Element {
 	t := c.Theme()
-	card := ui.ButtonBase(c).Column().Label(title).Grow(1).Shrink(1).Padding(t.Space(4)).
-		Radius(t.Radius).Border(1, t.Border).AlignItems(ui.Center).Gap(t.Space(2)).Cursor(ui.CursorPointer)
-	if card.Hovered() {
-		card.Background(t.SurfaceHover)
-	}
-	card.Children(func() {
-		components.Icon(c, icon).Size(t.Space(7), t.Space(7)).Shrink(0).TextColor(t.Accent)
-		components.Text(c, title).FontSize(13).Bold().TextAlign(ui.Center)
-		components.Text(c, detail).FontSize(11).Wrap().FillWidth().TextAlign(ui.Center).TextColor(t.TextMuted)
+	row := components.Button(c, "", components.ButtonGhost).Label(title).Description(detail).
+		FillWidth().MinWidth(0).MinHeight(t.Space(15)).Padding(t.Space(2), t.Space(2)).
+		AlignItems(ui.Center).Gap(t.Space(2.5)).Cursor(ui.CursorPointer)
+	row.Children(func() {
+		ui.Box(c).Size(t.Space(8), t.Space(8)).Shrink(0).Center().Radius(t.Radius).
+			Background(t.Accent.Alpha(.10)).Children(func() {
+			components.Icon(c, icon).Size(t.Space(4.5), t.Space(4.5)).TextColor(t.Accent)
+		})
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(t.Space(.5)).Children(func() {
+			components.Text(c, title).FillWidth().Wrap().TextAlign(ui.Start).FontWeight(600)
+			components.Text(c, detail).FillWidth().Wrap().TextAlign(ui.Start).FontSize(t.Rem(.875)).TextColor(t.TextMuted)
+		})
+		components.Icon(c, lucide.ChevronRight()).Size(t.Space(3.5), t.Space(3.5)).Shrink(0).TextColor(t.TextMuted)
 	})
-	if card.Clicked() {
-		choose()
-	}
+	return row
 }
 
 // chooseCloneTarget asks for the folder git clones into.

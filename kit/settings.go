@@ -195,8 +195,8 @@ func Settings(c *ui.Context, state *SettingsState, categories []SettingsCategory
 	// all shows every category: search results, or a page without navigation.
 	all := searching || opts.HideSidebar
 	heading := func(title string, actions bool) {
-		ui.Row(c).FillWidth().MinHeight(t.Space(14)).Shrink(0).Padding(t.Space(3), t.Space(4)).Gap(t.Space(2)).Children(func() {
-			Text(c, title).Bold()
+		ui.Row(c).FillWidth().MinHeight(t.Space(11)).Shrink(0).Padding(t.Space(1.5), t.Space(4)).AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
+			Text(c, title).FontSize(t.Rem(1.1)).FontWeight(600)
 			ui.Spacer(c)
 			if actions {
 				if opts.HeaderActions != nil {
@@ -212,10 +212,10 @@ func Settings(c *ui.Context, state *SettingsState, categories []SettingsCategory
 	}
 	return ui.Row(c).Fill().MinWidth(0).Gap(0).Children(func() {
 		if !opts.Narrow && !opts.HideSidebar {
-			ui.Column(c).Width(t.Space(54)).FillHeight().Shrink(0).Background(t.Text.Alpha(.035)).Children(func() {
+			ui.Column(c).Width(t.Space(45)).FillHeight().Shrink(0).Background(t.Surface).Children(func() {
 				heading(opts.Title, false)
 				if !opts.HideSearch {
-					ui.Column(c).FillWidth().Padding(0, t.Space(3), t.Space(4), t.Space(3)).Children(search)
+					ui.Column(c).FillWidth().Padding(0, t.Space(3), t.Space(2), t.Space(3)).Children(search)
 				}
 				ScrollView(c, ScrollViewOptions{}).Fill().Children(func() {
 					Sidebar(c).Children(func() {
@@ -309,7 +309,7 @@ func Settings(c *ui.Context, state *SettingsState, categories []SettingsCategory
 			}
 			results := SearchSettings(categories, query)
 			ScrollView(c, ScrollViewOptions{}).Fill().Children(func() {
-				ui.Column(c).Key(state.Category).FillWidth().MinWidth(0).Padding(t.Space(5)).Gap(t.Space(5)).Children(func() {
+				ui.Column(c).Key(state.Category).FillWidth().MinWidth(0).Padding(t.Space(2), t.Space(4), t.Space(4), t.Space(4)).Gap(t.Space(3.5)).Children(func() {
 					count, lastCategory, lastGroup := 0, -1, -1
 					for _, result := range results {
 						if !all && result.Category != selected {
@@ -327,9 +327,9 @@ func Settings(c *ui.Context, state *SettingsState, categories []SettingsCategory
 							}
 						}
 						if (lastCategory != result.Category || lastGroup != result.Group) && (group.Title != "" || group.Actions != nil) {
-							ui.Column(c).FillWidth().Gap(t.Space(3)).Children(func() {
+							ui.Column(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
 								ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(t.Space(3)).Children(func() {
-									Text(c, group.Title).Grow(1).MinWidth(0).Wrap()
+									Text(c, group.Title).FontSize(t.Rem(.875)).FontWeight(600).TextColor(t.TextMuted).Grow(1).MinWidth(0).Wrap()
 									if group.Actions != nil {
 										group.Actions(c)
 									}

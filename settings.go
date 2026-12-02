@@ -440,7 +440,7 @@ func (s *settings) render(c *ui.Context) {
 	inset := sidebar.HeaderHeight(c)
 	width := min(t.Space(200), w*.88, max(0, w-2*inset))
 	components.Dialog(c, &s.open, components.DialogOptions{Label: s.text("设置"), Inset: inset}, func(panel ui.Element) {
-		panel.Width(width).Height(min(t.Space(180), h*.85)).Padding(0).Gap(0).Clip()
+		panel.Width(width).Height(min(t.Space(180), h*.85)).Padding(0).Gap(0).Clip().TabStop(false)
 		if s.problem != "" {
 			ui.Column(c).FillWidth().Shrink(0).Padding(16).Children(func() { components.Text(c, s.problem).Wrap() })
 		}

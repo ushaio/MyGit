@@ -17,6 +17,45 @@ import (
 // errGitHubNoToken is reported when no personal token is stored.
 var errGitHubNoToken = errors.New("no GitHub token")
 
+type githubConnection struct {
+	checking bool
+	account  github.Account
+	err      error
+	onReady  func()
+}
+
+func (s *settings) checkGitHubConnection(force bool) *githubConnection {
+	p := &s.gh
+	if p.connection != nil && (p.connection.checking || !force) {
+		return p.connection
+	}
+	connection := &githubConnection{checking: true}
+	p.connection = connection
+	onMain := s.repositoryDispatch()
+	go func() {
+		token, err := resolveGitHubToken("github.com")
+		var account github.Account
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			account, err = github.NewClient(token).Account(ctx)
+		}
+		onMain(func() {
+			if p.connection != connection {
+				return
+			}
+			p.token = token
+			connection.account, connection.err, connection.checking = account, err, false
+			if connection.onReady != nil {
+				connection.onReady()
+				connection.onReady = nil
+			}
+			s.invalidate()
+		})
+	}()
+	return connection
+}
+
 // loadGitHub reads the account and both repository lists off the UI thread.
 // The pages already on screen are revalidated rather than downloaded again: a
 // page GitHub has not changed answers 304, which carries no body and does not
@@ -33,54 +72,46 @@ func (s *settings) loadGitHub(force bool) {
 	}
 	p.loading, p.err = true, ""
 	p.readRequest++
-	request, generation := p.readRequest, p.generation
-	// Snapshot before leaving the UI thread: the goroutine must not read state
-	// the window can change underneath it.
-	cached := githubCacheFile{Account: p.account, Starred: p.starredPages, Owned: p.ownedPages}
 	s.invalidate()
+	connection := s.checkGitHubConnection(force)
+	if connection.checking {
+		connection.onReady = func() { s.readGitHubRepositories(force) }
+		return
+	}
+	s.readGitHubRepositories(force)
+}
+
+func (s *settings) readGitHubRepositories(force bool) {
+	p := &s.gh
+	connection := p.connection
+	if connection.err != nil {
+		p.err, p.loading = s.githubProblem(connection.err), false
+		s.invalidate()
+		return
+	}
+	request, generation := p.readRequest, p.generation
+	if !strings.EqualFold(connection.account.Login, p.account.Login) {
+		p.starred, p.owned = nil, nil
+		p.starredPages, p.ownedPages = nil, nil
+		p.lists = githubListsState{}
+	}
+	p.account = connection.account
+	cachedStarred, cachedOwned := p.starredPages, p.ownedPages
+	client := github.NewClient(p.token)
 	onMain := s.repositoryDispatch()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		token, err := resolveGitHubToken("github.com")
-		var (
-			account        github.Account
-			starred, owned []github.RepoPage
-		)
+		starred, err := client.StarredPages(ctx, cachedStarred)
+		var owned []github.RepoPage
 		if err == nil {
-			client := github.NewClient(token)
-			if account, err = client.Account(ctx); err == nil {
-				// A cache written for another account describes someone else's
-				// lists: those pages cannot be revalidated, only replaced.
-				cachedStarred, cachedOwned := cached.Starred, cached.Owned
-				if !strings.EqualFold(account.Login, cached.Account.Login) {
-					cachedStarred, cachedOwned = nil, nil
-				}
-				if starred, err = client.StarredPages(ctx, cachedStarred); err == nil {
-					owned, err = client.OwnedPages(ctx, cachedOwned)
-				}
-			}
+			owned, err = client.OwnedPages(ctx, cachedOwned)
 		}
 		onMain(func() {
 			if generation != p.generation || request != p.readRequest {
 				return
 			}
 			p.loading = false
-			if account.Login != "" && !strings.EqualFold(account.Login, p.account.Login) {
-				// Nothing belonging to the previous account may stay on screen.
-				p.starred, p.owned = nil, nil
-				p.starredPages, p.ownedPages = nil, nil
-				p.lists = githubListsState{}
-			}
-			// The token and the account are known as soon as they resolve, even
-			// when a list read fails afterwards: the status line should not keep
-			// naming the account the cache was written for.
-			if token != "" {
-				p.token, p.source = token, "keyring"
-			}
-			if account.Login != "" {
-				p.account = account
-			}
 			if err != nil {
 				p.err = s.githubProblem(err)
 				s.invalidate()

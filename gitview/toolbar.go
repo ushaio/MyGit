@@ -8,13 +8,13 @@ import (
 	"mygit/kit/lucide"
 )
 
-// Toolbar builds the view's Git actions for a host's title bar as raised
+// Toolbar builds the view's Git actions for a host's title bar as compact
 // buttons with an icon and name: fetch, and the pull and push dialogs followed
 // by the commits a pull would bring and a push would send, and the stash
 // dialog. Every action runs through the view.
 func (v *View) Toolbar(c *ui.Context, size float32) {
 	tr := v.tracking
-	ui.Row(c).Key("gitview-toolbar").Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
+	ui.Row(c).Key("gitview-toolbar").Shrink(0).AlignItems(ui.Center).Gap(c.Theme().Space(.5)).Children(func() {
 		v.toolbarAction(c, OpFetch, lucide.Download, v.text("fetch"), size, 0, !v.CanSync(), v.OpenFetch)
 		v.toolbarAction(c, OpPull, lucide.ArrowDownToLine, v.text("pull"), size, tr.Behind, !v.CanPull(), v.OpenPull)
 		v.toolbarAction(c, OpPush, lucide.ArrowUpFromLine, v.text("push"), size, tr.Ahead, !v.CanSync(), v.OpenPush)
@@ -36,8 +36,8 @@ func (v *View) toolbarAction(c *ui.Context, op string, icon func() *ui.SVG, labe
 // the label as the commits it moves.
 func (v *View) toolButton(c *ui.Context, op string, icon func() *ui.SVG, label string, size float32, count int, disabled bool) ui.Element {
 	t := c.Theme()
-	b := components.Button(c, "", components.ButtonToolbar).Label(label).Height(size).
-		Padding(0, t.Space(3)).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center)
+	b := components.Button(c, "", components.ButtonGhost).Label(label).Height(size).
+		Padding(0, t.Space(2)).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center)
 	if disabled {
 		b.Disabled(true)
 	}
@@ -45,7 +45,7 @@ func (v *View) toolButton(c *ui.Context, op string, icon func() *ui.SVG, label s
 		if v.Syncing() == op {
 			components.Spinner(c, components.SpinnerRing).Size(16, 16)
 		} else {
-			components.Icon(c, icon).Size(16, 16).Shrink(0)
+			components.Icon(c, icon).Size(15, 15).Shrink(0)
 		}
 		components.Text(c, label).SingleLine()
 		if count > 0 {

@@ -235,12 +235,23 @@ func (s *settings) repositoryTitle(c *ui.Context) {
 		// Equal sides keep the toolbar centered; the launchers' side never
 		// shrinks below them, and the name gives way first.
 		ui.Row(c).Key("title-name").Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			components.Text(c, projectName(project.Path)).Bold().SingleLine().Shrink(1).MinWidth(0)
+			name := components.Text(c, projectName(project.Path)).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			components.Tooltip(c, name, project.Path)
 		})
 		s.gitView().Toolbar(c, size)
-		ui.Row(c).Key("launchers").Grow(1).Basis(0).Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
-			s.pageTabSwitch(c)
-			s.launcherButtons(c)
+		trailing := ui.Row(c).Key("launchers").Grow(1).Basis(0).Justify(ui.End).AlignItems(ui.Center)
+		trailing.Children(func() {
+			controls := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(6)
+			width := controls.LayoutBounds().W
+			trailing.MinWidth(width)
+			controls.Draw(func(_ *ui.Painter, r ui.Rect) {
+				if r.W != width {
+					c.Invalidate()
+				}
+			}).Children(func() {
+				s.pageTabSwitch(c)
+				s.launcherButtons(c)
+			})
 		})
 	})
 }

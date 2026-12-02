@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"mygit/github"
-	"mygit/kit"
 )
 
 // TestGitHubRepoPageRenders drives the read-only repository page through headless
@@ -71,16 +70,6 @@ func TestBuildRepoTree(t *testing.T) {
 	}
 	if files, dirs := countTree(tree); files != 4 || dirs != 2 {
 		t.Errorf("countTree = %d files, %d folders; want 4, 2", files, dirs)
-	}
-}
-
-// TestGitHubSettingsRenders opens the Settings dialog on the GitHub category, so
-// the authentication and token fields build without a real window.
-func TestGitHubSettingsRenders(t *testing.T) {
-	s := &settings{systemLanguage: "en", open: true}
-	s.view = components.SettingsState{Category: "github"}
-	if page := ui.NewTester(s.render, 1000, 760); page == nil {
-		t.Fatal("no page")
 	}
 }
 

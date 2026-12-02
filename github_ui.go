@@ -12,15 +12,7 @@ import (
 	"mygit/kit/lucide"
 )
 
-const (
-	// githubSourceCache marks lists restored from disk instead of read with a
-	// token, so the status line does not claim a connection it has not made.
-	githubSourceCache = "cache"
-
-	// githubRowChunk is how many fetched repositories a group lists before the
-	// "show all" row; the account can have hundreds.
-	githubRowChunk = 80
-)
+const githubRowChunk = 80
 
 // githubPanel is the GitHub platform tab's state: the account it reads with, the
 // two fetched lists, and the filter and disclosure state of this view.
@@ -32,7 +24,7 @@ type githubPanel struct {
 	listDialog  *githubListDialog
 	starBusy    map[string]bool
 	token       string
-	source      string // "keyring" or "cache", once there is something to show
+	connection  *githubConnection
 	account     github.Account
 	starred     []github.Repo
 	owned       []github.Repo
@@ -336,20 +328,6 @@ func (s *settings) githubTabAvailable() bool {
 		return p.available
 	}
 	p.availableKnown = true
-	if storedGitHubToken() || s.githubCacheExists() {
-		p.available = true
-	}
+	p.available = storedGitHubToken() || s.githubCacheExists()
 	return p.available
-}
-
-// githubSourceLabel says where the token came from, which explains what the
-// lists can see.
-func (s *settings) githubSourceLabel() string {
-	switch s.gh.source {
-	case "keyring":
-		return s.text("令牌来自设置")
-	case githubSourceCache:
-		return s.text("本地缓存")
-	}
-	return s.text("未连接")
 }

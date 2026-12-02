@@ -13,7 +13,6 @@ import (
 func TestGitHubSectionRenders(t *testing.T) {
 	s := &settings{systemLanguage: "en"}
 	s.gh = githubPanel{
-		source:    "keyring",
 		account:   github.Account{Login: "ushaio"},
 		loaded:    true,
 		localDone: true,

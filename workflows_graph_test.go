@@ -14,7 +14,7 @@ func TestBuildFlowGraphLayout(t *testing.T) {
 		{ID: "build", Name: "build"},
 		{ID: "test", Name: "test", Needs: []string{"build"}},
 		{ID: "deploy", Name: "deploy", Needs: []string{"test"}},
-	})
+	}, 640)
 	if len(layout.nodes) != 3 {
 		t.Fatalf("nodes = %d", len(layout.nodes))
 	}
@@ -33,5 +33,8 @@ func TestBuildFlowGraphLayout(t *testing.T) {
 	}
 	if layout.width <= 0 || layout.height <= 0 {
 		t.Fatalf("size = %v x %v", layout.width, layout.height)
+	}
+	if layout.width != 640 || byID["definition:build"].w <= flowNodeMinWidth || byID["definition:build"].w >= flowNodeWidth {
+		t.Fatalf("columns did not adapt to 640 DIPs: width %v, node %v", layout.width, byID["definition:build"].w)
 	}
 }

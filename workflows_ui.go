@@ -53,6 +53,7 @@ type workflowsPanel struct {
 	graphs       map[int64]workflows.WorkflowGraph
 	graphLoading map[int64]bool
 	graphErr     map[int64]string
+	canvas       flowGraphViewport
 
 	jobID      int64
 	logs       map[int64]workflows.WorkflowJobLogs
@@ -253,6 +254,7 @@ func (p *workflowsPanel) clearRun() {
 	p.run = workflows.WorkflowRun{}
 	p.jobs = workflows.WorkflowJobs{}
 	p.jobsLoading, p.jobsErr = false, ""
+	p.canvas = flowGraphViewport{}
 }
 
 func (p *workflowsPanel) applyRuns(runs workflows.WorkflowRuns) bool {
@@ -365,6 +367,9 @@ func (s *settings) loadGraph(runID int64) {
 				s.flows.graphErr[runID] = err.Error()
 			} else {
 				s.flows.graphs[runID] = graph
+				if s.flows.runID == runID {
+					s.flows.canvas.layout = flowGraphLayout{}
+				}
 			}
 			s.invalidate()
 		})
@@ -417,6 +422,7 @@ func (p *workflowsPanel) applyJobs(jobs workflows.WorkflowJobs) {
 		}
 	}
 	p.jobs, p.jobID = jobs, selected
+	p.canvas.layout = flowGraphLayout{}
 }
 
 func (s *settings) loadLogs(jobID int64) {
@@ -1004,13 +1010,25 @@ func (s *settings) workflowRunExpanded(c *ui.Context, run workflows.WorkflowRun)
 		graphErr := p.graphErr[run.ID]
 		hasNodes := len(graph.Nodes) > 0 || len(p.jobs.Jobs) > 0
 		if hasNodes {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(t.Space(1.5)).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1.5)).Children(func() {
 				components.Text(c, s.text("任务依赖")).FontSize(12).Bold()
 				if len(p.jobs.Jobs) > 0 {
 					components.Text(c, s.text("任务")+" "+itoa(int64(len(p.jobs.Jobs)))).FontSize(11).TextColor(t.TextMuted)
 				}
-				ui.Box(c).Grow(1)
-				components.Text(c, s.text("滚动查看画布，点击节点查看日志")).FontSize(11).TextColor(t.TextMuted)
+				hint := s.text("滚轮缩放，拖动空白处平移，点击任务查看日志")
+				help := components.Text(c, hint).FontSize(11).TextColor(t.TextMuted).
+					Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TextAlign(ui.End)
+				components.Tooltip(c, help, hint)
+				v := &p.canvas
+				if components.IconButton(c, lucide.Minus(), s.text("缩小"), components.IconButtonCompact).Clicked() {
+					v.zoom(1/1.25, v.bounds.W/2, v.bounds.H/2)
+				}
+				if components.IconButton(c, lucide.Plus(), s.text("放大"), components.IconButtonCompact).Clicked() {
+					v.zoom(1.25, v.bounds.W/2, v.bounds.H/2)
+				}
+				if components.IconButton(c, lucide.Scan(), s.text("适应画布"), components.IconButtonCompact).Clicked() {
+					v.manual = false
+				}
 			})
 			// Runtime jobs still form clickable nodes when the YAML cannot be
 			// read. The canvas remains the only task list, even on failure.

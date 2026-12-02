@@ -641,11 +641,11 @@ func (s *settings) terminalTabStrip(c *ui.Context, key string) {
 	offsets := make([]*ui.Point, len(tabs))
 	closed := false
 	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(t.Space(1)).Padding(t.Space(1), 0, t.Space(1), 0).Children(func() {
-		components.ScrollView(c, components.ScrollViewOptions{Axes: components.ScrollHorizontal}).Grow(1).MinWidth(0).Height(t.Space(10)).Children(func() {
+		components.ScrollView(c, components.ScrollViewOptions{Axes: components.ScrollHorizontal}).Grow(1).MinWidth(0).Height(t.Space(9)).Children(func() {
 			if len(tabs) == 0 {
 				return
 			}
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(0.5)).Padding(t.Space(0.5)).Radius(t.Space(20)).Background(t.Surface).Children(func() {
+			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(0.5)).Padding(t.Space(0.5)).Radius(t.Radius).Background(t.Surface).Children(func() {
 				for i, tab := range tabs {
 					i, tab := i, tab
 					offset := s.terminalDrag[tab.id]
@@ -727,7 +727,7 @@ func (s *settings) terminalList(c *ui.Context, key string) {
 	common := s.state.TerminalCommon
 	project := s.terminalPresets(key)
 	total := len(common) + len(project)
-	ui.Column(c).Width(t.Space(62)).FillHeight().Shrink(0).Gap(t.Space(1.5)).
+	ui.Column(c).Width(t.Space(54)).FillHeight().Shrink(0).Background(t.Surface).Gap(t.Space(1.5)).
 		Padding(t.Space(2), t.Space(1.5), t.Space(1.5), t.Space(1.5)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
 			components.Text(c, s.text("快捷终端")).FontSize(13).Bold().Grow(1).MinWidth(0).SingleLine()

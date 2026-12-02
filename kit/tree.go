@@ -84,7 +84,7 @@ func TreeItemWithLeading(c *ui.Context, label string, open *bool, selected bool,
 		Padding(0, t.Space(2), 0, t.Space(1+4*float32(scope.depth))).
 		Selected(selected).Background(ui.Transparent).TextColor(t.Text)
 	if selected {
-		e.Background(t.Text.Alpha(.1))
+		e.Background(t.Selection)
 	}
 	if branch {
 		e.Expanded(*open)
@@ -100,7 +100,7 @@ func TreeItemWithLeading(c *ui.Context, label string, open *bool, selected bool,
 			// The mark sits nearer its label than the arrow does.
 			ui.Box(c).Shrink(0).Margin(0, t.Space(1), 0, t.Space(.5)).Children(func() { leading(c, t.Space(3.5)) })
 		}
-		Text(c, label).SingleLine()
+		Text(c, label).MinWidth(0).SingleLine().Ellipsis("…")
 	})
 	if branch && *open {
 		parent := scope.parent

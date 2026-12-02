@@ -47,7 +47,6 @@ func (s *settings) restoreGitHubCache() {
 		return
 	}
 	p.account = cache.Account
-	p.source = githubSourceCache
 	p.starredPages, p.ownedPages = cache.Starred, cache.Owned
 	p.starred, p.owned = github.FlattenPages(cache.Starred), github.FlattenPages(cache.Owned)
 	p.syncedAt = cache.SavedAt

@@ -18,7 +18,7 @@ import (
 
 func githubGridFixture() *settings {
 	s := &settings{systemLanguage: "zh-CN"}
-	s.gh = githubPanel{account: github.Account{Login: "ushaio"}, loaded: true, localDone: true, gridOpen: true, source: "keyring", syncedAt: time.Now()}
+	s.gh = githubPanel{account: github.Account{Login: "ushaio"}, loaded: true, localDone: true, gridOpen: true, syncedAt: time.Now()}
 	s.gh.lists.loaded = true
 	s.gh.owned = []github.Repo{
 		{FullName: "ushaio/mygit", Owner: "ushaio", Name: "mygit", Description: "以 worktree 为核心的原生 Git 客户端，管理分支、更改和工作流。", Language: "Go", Stars: 12, Private: true},
@@ -226,7 +226,7 @@ func TestGitHubCachedRepositoryLoadsStoredTokenBeforeRequests(t *testing.T) {
 	})}
 	t.Cleanup(func() { http.DefaultClient = previous })
 	s := githubGridFixture()
-	s.gh.source, s.gh.token = githubSourceCache, ""
+	s.gh.token = ""
 	inbox := make(chan func(), 4)
 	s.repo.dispatch = func(fn func()) { inbox <- fn }
 	s.openGitHubRepo(s.gh.owned[0])

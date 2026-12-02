@@ -456,7 +456,7 @@ func (s *settings) projectRow(c *ui.Context, node *projectNode, depth int, visib
 			row = components.SidebarItemWithLeading(c, label, s.selectedProject == node && !s.showingGitHub(), leading)
 		}
 		if depth > 0 {
-			row.Padding(t.Space(1.75), t.Space(2), t.Space(1.75), t.Space(2)+t.Space(4)*float32(depth))
+			row.Padding(t.Space(1.25), t.Space(2), t.Space(1.25), t.Space(2)+t.Space(4)*float32(depth))
 		}
 		if draggable {
 			row.Drag(projectDrag{path: node.Path, order: order})

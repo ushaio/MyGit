@@ -45,15 +45,18 @@ func SidebarSectionWithActions(c *ui.Context, label string, actions func(c *ui.C
 	return section
 }
 
-// SidebarItem creates a navigation button with a neutral selected face and an
-// optional accent-colored icon. Hover does not change its face. The caller
+// SidebarItem creates a navigation button with an optional icon. The caller
 // supplies selection and handles Clicked; MyGo provides Tab focus and activation
 // with Enter or Space, not tree-style arrow navigation. Key can distinguish
 // items with identical labels. A nil icon leaves no icon space.
 func SidebarItem(c *ui.Context, label string, icon *ui.SVG, selected bool) ui.Element {
 	return SidebarItemWithLeading(c, label, selected, func(c *ui.Context, size float32) {
 		if icon != nil {
-			Icon(c, icon).Size(size, size).TextColor(c.Theme().Accent)
+			ink := c.Theme().TextMuted
+			if selected {
+				ink = c.Theme().Accent
+			}
+			Icon(c, icon).Size(size, size).TextColor(ink)
 		}
 	})
 }
@@ -99,24 +102,24 @@ func SidebarItemWithSlots(c *ui.Context, label string, selected bool, leading, t
 func SidebarItemWithContent(c *ui.Context, label string, selected bool, leading func(c *ui.Context, size float32), content func(c *ui.Context) ui.Element, trailing func(c *ui.Context, size float32)) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Key(label).Label(label).FillWidth().Justify(ui.Start).
-		Padding(t.Space(1.75), t.Space(2)).Gap(t.Space(2)).Radius(t.Radius).
+		Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(1.5)).Radius(t.Radius).
 		Selected(selected).Background(ui.Color{}).TextColor(t.Text)
 	if selected {
-		b.Background(t.Accent.Alpha(.10))
+		b.Background(t.Selection).TextColor(t.Accent).FontWeight(600)
 	}
 	b.Children(func() {
 		if leading != nil {
-			leading(c, t.Space(4.5))
+			leading(c, t.Space(4))
 		}
 		var text ui.Element
 		if content != nil {
 			text = content(c)
 		} else {
-			text = Text(c, label).SingleLine()
+			text = Text(c, label).MinWidth(0).SingleLine().Ellipsis("…")
 		}
 		if trailing != nil {
 			text.Grow(1).Shrink(1).MinWidth(0).Ellipsis("…")
-			trailing(c, t.Space(4.5))
+			trailing(c, t.Space(4))
 		}
 	})
 	// The chosen row carries a thin accent rail, so selection reads at a

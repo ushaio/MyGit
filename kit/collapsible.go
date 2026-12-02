@@ -76,8 +76,7 @@ func Collapsible(c *ui.Context, label string, open *bool, options CollapsibleOpt
 			}
 			header.Children(func() {
 				trigger()
-				result.Trigger.AlignSelf(ui.Center).MinWidth(0)
-				ui.Spacer(c)
+				result.Trigger.AlignSelf(ui.Center).MinWidth(0).Grow(1)
 				ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(options.Trailing)
 			})
 		}
